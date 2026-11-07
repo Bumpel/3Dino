@@ -1,0 +1,36 @@
+# Allowlist: nothing is published unless it is named here.
+# Your catalog, renders, labels, exports and settings must never reach this repo.
+/*
+!/.gitignore
+!/LICENSE
+!/README.md
+!/THIRD_PARTY_NOTICES.md
+!/config.example.json
+!/launcher.py
+!/build_exe.py
+!/mmcore.py
+!/deflate64.py
+!/slicerfmt.py
+!/Start 3Dino.bat
+!/Update Catalog.bat
+
+!/app/
+/app/*
+!/app/server.py
+!/app/collection.py
+!/app/hobby.py
+!/app/icon.ico
+!/app/static/
+
+!/pipeline/
+/pipeline/*
+!/pipeline/scan.py
+!/pipeline/blender_worker.py
+!/pipeline/finalize.py
+!/pipeline/scale_fix.py
+!/pipeline/similar.py
+!/pipeline/slicer_models.py
+!/pipeline/slicer_previews.py
+
+__pycache__/
+*.pyc

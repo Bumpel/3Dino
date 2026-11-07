@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>3Dino</title>
+<link rel="icon" href="logo.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+<script type="importmap">{"imports":{"three":"./vendor/three.module.min.js"}}</script>
+</head>
+<body>
+<aside id="side">
+  <h1><img src="logo.svg" alt="" width="24" height="24">3Dino</h1>
+  <div id="totals"></div>
+  <nav id="nav" aria-label="Main">
+    <a href="#/" data-nav="browse">Browse</a><a href="#/kitbash" data-nav="kitbash">Kitbash</a><a href="#/squad" data-nav="squad">Squad builder</a><a href="#/planner" data-nav="planner">Plate planner</a><a href="#/compare" data-nav="compare">Size compare</a><a href="#/lists" data-nav="lists">My lists</a><a href="#/army" data-nav="army">My army</a><a href="#/roster" data-nav="roster">Army roster</a><a href="#/paint" data-nav="paint">Paint recipes</a><a href="#/log" data-nav="log">Print log</a><a href="#/wishes" data-nav="wishes">Wishlist <b id="wishn" hidden></b></a>
+  </nav>
+  <input id="q" type="search" placeholder="Search name, faction, part…" autocomplete="off">
+  <div class="seg" id="mode">
+    <button data-mode="kits">Kits</button><button data-mode="models">Models</button>
+  </div>
+  <div id="filters"></div>
+  <label class="check"><input type="checkbox" id="copies"> Show exact copies</label>
+</aside>
+<main id="main">
+  <header id="bar">
+    <div id="count"></div>
+    <div class="right">
+      <button id="addall" class="ghost" hidden>Add all shown</button>
+      <select id="sort" aria-label="Sort"></select>
+      <button id="cartbtn">Print list <b id="cartn">0</b></button>
+    </div>
+  </header>
+  <section id="view"></section>
+</main>
+<aside id="cart" hidden>
+  <div class="carthead"><h2>Print list</h2><button id="cartclose" class="ghost" aria-label="Close">✕</button></div>
+  <div id="cartsum"></div>
+  <div id="cartitems"></div>
+  <div class="cartfoot">
+    <label>Job name <input id="jobname" value="print-job"></label>
+    <label>Save to <input id="jobdest" placeholder="PrintJobs folder (default)"></label>
+    <label class="check" id="fixrow" hidden><input type="checkbox" id="jobfix"> Apply size fixes (writes scaled copies, your originals stay as they are)</label>
+    <button id="export" class="primary">Export to folder</button>
+    <button id="cartplan">Plan plates</button>
+    <button id="cartsave">Save this list</button>
+    <button id="cartlog">Log this print</button>
+    <div id="cartlogbox"></div>
+    <button id="cartclear" class="ghost">Clear list</button>
+    <div id="exportstate"></div>
+  </div>
+</aside>
+<script type="module" src="app.js"></script>
+</body>
+</html>
