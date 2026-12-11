@@ -13,6 +13,13 @@
 !/slicerfmt.py
 !/Start 3Dino.bat
 !/Update Catalog.bat
+!/Start 3Dino Web.bat
+
+# Group website (web/) and its docs. Its data and local settings stay out.
+!/web/
+/web/data/
+/web/config.json
+!/docs/
 
 !/app/
 /app/*

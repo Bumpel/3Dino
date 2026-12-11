@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>3Dino</title>
+<link rel="icon" href="/logo.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/static/style.css">
+<script type="importmap">{"imports":{"three":"/vendor/three.module.min.js"}}</script>
+</head>
+<body>
+<div id="layout">
+  <aside id="side">
+    <a class="brand" href="#/models"><img src="/logo.svg" alt="" width="26" height="26">3Dino</a>
+    <nav id="nav" aria-label="Hauptmenü">
+      <a href="#/models" data-nav="models">Modelle</a>
+      <a href="#/upload" data-nav="upload">Hochladen</a>
+      <a href="#/wishlist/me" data-nav="wishlist">Meine Wunschliste</a>
+      <a href="#/group" data-nav="group">Gruppe</a>
+      <a href="#/admin" data-nav="admin" hidden>Verwaltung</a>
+    </nav>
+    <div id="me"></div>
+  </aside>
+  <main id="main">
+    <div id="devbanner" hidden>Entwicklungsmodus: Anmelden geht ohne Passwort. Die Seite so nicht öffentlich ins Internet stellen.</div>
+    <div id="view"></div>
+  </main>
+</div>
+<div id="toast" role="status" hidden></div>
+<script type="module" src="/static/js/app.js"></script>
+</body>
+</html>

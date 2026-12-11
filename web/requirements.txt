@@ -1,0 +1,5 @@
+# 3Dino Web – Laufzeit-Abhängigkeiten. Installieren: pip install -r requirements.txt
+fastapi>=0.115
+uvicorn[standard]>=0.30
+python-multipart>=0.0.9
+numpy>=1.26

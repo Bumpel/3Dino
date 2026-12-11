@@ -1,0 +1,16 @@
+# Start:   docker compose -f web/docker-compose.yml up -d --build      (aus dem Hauptordner des Repos)
+# Admin:   docker compose -f web/docker-compose.yml exec web python -m threedino_web user add NAME --admin
+services:
+  web:
+    build:
+      context: ..
+      dockerfile: web/Dockerfile
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8792:8792"   # nur lokal; von außen über einen Reverse Proxy mit HTTPS (docs/10-deployment.md)
+    volumes:
+      - ./data:/data            # Datenbank, Modelle, Vorschaubilder – regelmäßig sichern!
+    environment:
+      THREEDINO_AUTH_MODE: dev          # auf "password" stellen, sobald deine Anmeldung fertig ist
+      THREEDINO_COOKIE_SECURE: "false"  # "true", sobald die Seite über HTTPS läuft
+      THREEDINO_PRICE_CHECK_HOURS: "12"

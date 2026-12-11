@@ -1,0 +1,14 @@
+{
+  "host": "127.0.0.1",
+  "port": 8792,
+  "data_dir": "data",
+  "auth_mode": "dev",
+  "session_days": 30,
+  "cookie_secure": false,
+  "max_upload_mb": 300,
+  "price_check_hours": 12,
+  "price_check_delay_s": 1.5,
+  "shopify_hosts": [],
+  "woocommerce_hosts": [],
+  "skip_hosts": []
+}

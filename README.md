@@ -14,6 +14,22 @@ A local catalog and print planner for your 3D printing files. It runs on your ow
 - Compare model sizes with typical tabletop miniatures.
 - Combine parts in a kitbash builder. Track what you printed and painted.
 
+## 3Dino Web: the group website
+
+`web/` holds a second program: a website for a whole gaming group. Members upload their 3D models and view them in
+3D in the browser, and everyone keeps a wishlist whose prices are checked automatically. It runs on any computer
+or server with Python (Windows, Linux, macOS, Docker), separate from the desktop app.
+
+```bash
+cd web
+pip install -r requirements.txt
+python -m threedino_web serve        # http://localhost:8792
+```
+
+On Windows, `Start 3Dino Web.bat` does the same. Its full documentation is in German, in [docs/](docs/README.md).
+Sign-in with passwords is still open: until it is built, the site runs in a development mode without passwords
+and must not be put on the internet.
+
 ## Run it
 
 You need Windows, Python 3.12 or newer with `numpy` and `pillow`, and [Blender](https://www.blender.org) for rendering.
@@ -46,6 +62,7 @@ Labels start from cleaned-up file names. A `labels.json` beside the program can 
 | Similar | `pipeline/similar.py` | Shape index for More like this |
 | App | `app/server.py`, `app/collection.py`, `app/hobby.py`, `app/static/` | Python standard library and numpy, with three.js for 3D |
 | Program | `launcher.py`, `build_exe.py` | Tray icon, update window and exe build |
+| Group website | `web/` | FastAPI server, users, uploads, wishlists and price checks. See [docs/](docs/README.md) |
 
 ## Licence and legal
 
