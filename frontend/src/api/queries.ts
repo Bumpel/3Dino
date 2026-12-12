@@ -120,6 +120,8 @@ export const useModel = (id: number) =>
   useQuery({
     queryKey: ['model', id],
     queryFn: () => api.get<{ model: ModelDetail }>(`/api/models/${id}`).then((r) => r.model),
+    // solange Dateien ausgewertet werden, regelmäßig nachsehen
+    refetchInterval: (q) => (q.state.data?.pendingCount ? 3000 : false),
   })
 
 export function useModelMutations(id: number) {
@@ -143,6 +145,7 @@ export function useModelMutations(id: number) {
       mutationFn: (blob: Blob) => api.put(`/api/models/${id}/thumbnail`, blob),
       onSuccess: refresh,
     }),
+    removeThumbnail: useMutation({ mutationFn: () => api.del(`/api/models/${id}/thumbnail`), onSuccess: refresh }),
     refresh,
   }
 }

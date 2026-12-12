@@ -56,10 +56,10 @@ Zugriff: **offen**, **A** = angemeldet, **Admin**, **Besitzer** = wer es angeleg
 
 | | Pfad | Zugriff | |
 |---|---|---|---|
-| GET | `/api/models?q=&faction=&category=&owner=&sort=&limit=&offset=` | A | `{total, items}`; `faction=(none)` = ohne |
-| GET | `/api/models/facets` | A | Fraktionen, Kategorien, Uploader mit Anzahl |
-| POST | `/api/models` | A | multipart: `title?` (sonst aus dem Dateinamen), `description`, `faction`, `category`, `scale`, `tags` (Komma), `files` (mehrfach; STL, OBJ, 3MF, PNG/JPG/WebP, ZIP) → `{id, files, warnings}` |
-| GET | `/api/models/:id` | A | Details mit Dateien, Maßen, `totalVolumeMl`, `canEdit` |
+| GET | `/api/models?<Filter>&sort=&limit=&offset=` | A | Kits `{total, items}`; Filter siehe unten; `sort` = new, old, name, updated, parts, size |
+| GET | `/api/models/facets` | A | alle Facetten mit Anzahl (Fraktion, Kategorie, Maßstab, Ordner, Teil, Supports, Base, meine Markierungen, geprüft …) und Summen |
+| POST | `/api/models` | A | multipart: `title?` (sonst aus dem Dateinamen), `description`, `faction`, `category`, `scale`, `tags` (Komma), `unit`, `utype`, `era`, `armour`, `files` (mehrfach; STL, OBJ, 3MF, LYS, CHITUBOX, CTB, BLEND, Bilder, ZIP/RAR/7z) → `{id, files, warnings}`. Auswertung läuft danach im Hintergrund |
+| GET | `/api/models/:id` | A | Details mit allen Teilen, `gaps` (Lückenprüfung), `copies` (gleiche Kits), `canEdit` |
 | PATCH | `/api/models/:id` | Besitzer | Metadaten (`tags` als Liste oder Komma-Text) |
 | DELETE | `/api/models/:id` | Besitzer | |
 | POST | `/api/models/:id/files` | Besitzer | weitere Dateien (multipart `files`) |
@@ -85,3 +85,71 @@ Zugriff: **offen**, **A** = angemeldet, **Admin**, **Besitzer** = wer es angeleg
 | GET | `/api/prices/status` | A | läuft?, Fortschritt, nächster/letzter Lauf |
 | GET | `/api/admin/price-runs[/:id]` | Admin | Läufe, mit Protokoll |
 | POST | `/api/admin/price-check` | Admin | alle Listen jetzt prüfen → 202 |
+
+**Filter** (Kits und Teile): `q`, `faction`, `category`, `scale`, `folder`, `utype`, `era`, `armour`, `part`, `base`,
+`support` (presupported, unsupported, `(unknown)`), `mine` (favourite, printed, painted, printed_unpainted, unprinted),
+`checked` (checked, unchecked, uncertain, flagged), `owner`. `(none)` filtert auf leer.
+
+## Teile (Katalog)
+
+| | Pfad | Zugriff | |
+|---|---|---|---|
+| GET | `/api/parts?<Filter>&kind=&model=&copies=1&printable=1&sort=` | A | `{total, items: PartSummary[]}`; `sort` = name, size, new, tris, volume |
+| GET | `/api/parts/ids?<Filter>` | A | nur IDs (z. B. „Alle zur Druckliste“) |
+| GET | `/api/parts/:id` | A | Details: gleiche Datei, gleicher Name, Fassungen, Log, Fotos, Rezept |
+| PATCH | `/api/parts/:id` | Besitzer | `title`, `part`, `support`, `tags`, `checked`; gilt dann als „von Hand“ |
+| POST | `/api/parts/:id/reset` | Besitzer | zurück zur automatischen Erkennung |
+| POST | `/api/parts/:id/reprocess` | Besitzer | Auswertung wiederholen |
+| PUT | `/api/marks` | A | `{fileId, favourite?, printed?, painted?, qty?, note?}` → eigene Markierung |
+| POST/DELETE | `/api/parts/:id/flag` | A | Meldung „Label falsch?“ `{note, suggestedPart}` |
+| GET | `/api/flags?status=open\|all` | Admin | Meldungen |
+| POST | `/api/flags/:id/apply\|dismiss` | Admin | Vorschlag übernehmen oder verwerfen |
+| PUT | `/api/scale` | Besitzer | `{items: [{fileId, factor}]}` eigene Größe (1 = Datei stimmt) |
+| GET | `/api/renders/:sha256/thumb.png\|sheet.png\|view.stl` | A | Vorschau, 6 Ansichten (768 × 512), STL aus Slicer-Datei |
+| GET | `/api/parts/:id/stl?lite=0\|50000\|100000\|200000\|400000` | A | STL (Z oben, wie beim Export), optional vereinfacht |
+| GET | `/api/parts/:id/pieces` | A | Stück-Nummer je Dreieck (Uint16), Header `X-Pieces` |
+| GET | `/api/parts/:id/sockets` | A | Verbindungsflächen `{c, n, r}` fürs Andocken |
+| GET | `/api/parts/:id/similar?limit=` | A | ähnlich aussehende Teile mit `score` |
+
+## Werkstatt (je Benutzer)
+
+| | Pfad | |
+|---|---|---|
+| GET/POST/DELETE | `/api/printlist` | Druckliste; POST `{fileIds}`, DELETE leert |
+| POST | `/api/printlist/remove` | `{fileIds}` |
+| GET/POST | `/api/lists` | Listen; POST `{id?, name, kind: selection\|kitbash\|squad, items: [{fileId, …}], extra?, thumbnail?}` |
+| GET/PATCH/DELETE | `/api/lists/:id` | Liste laden, umbenennen `{name}`, löschen |
+| GET | `/api/lists/:id/thumbnail` | Vorschaubild (Kitbash) |
+| GET/POST | `/api/log[?open=1]` | Druck-Log; POST `{fileIds, date?, result: ok\|failed, resin, settings, note}` |
+| POST/DELETE | `/api/log/:id/fixed`, `/api/log/:id` | Fehldruck erledigt, Eintrag löschen |
+| GET | `/api/photos[?mine=1]` | Galerie |
+| POST | `/api/parts/:id/photos` | Foto als Body (image/jpeg, png, webp; max. 8 MB) |
+| GET/DELETE | `/api/photos/:id` | |
+| GET/POST, PUT/DELETE | `/api/recipes`, `/api/recipes/:id` | Farbrezepte |
+| PUT | `/api/recipe-links` | `{fileId, recipeId \| null}` |
+| GET/POST, PUT/DELETE | `/api/rosters`, `/api/rosters/:id` | Armeelisten (Status je Einheit kommt mit) |
+| GET/POST/DELETE | `/api/wanted`, `/api/wanted/:id` | Gesucht |
+| GET | `/api/wanted/badge` | Anzahl neuer Treffer |
+| POST | `/api/wanted/seen` | gesehen |
+| GET | `/api/army` | gedruckt/bemalt je Fraktion |
+| GET/PUT | `/api/settings/:key` | eigene Einstellungen (Plattenplaner, Vergleich, `assembly:<kitId>`) |
+
+## Baukasten und Exporte
+
+| | Pfad | |
+|---|---|---|
+| GET | `/api/builder/random?part=&faction=` | zufälliges Teil |
+| GET | `/api/builder/suggest?part=&other=&body=&legs=` | passende Teile mit Begründung `why` |
+| GET | `/api/builder/squad-pool?models=1,2` | Teile für den Squad-Bauer |
+| POST | `/api/export/print` | `{fileIds, name, fixScale}` → ZIP mit `print_job.txt` |
+| POST | `/api/export/kitbash` | `{name, parts: [{fileId, slot, matrix[16]}]}` → ZIP mit Einzelteilen und `assembled.stl` |
+| POST | `/api/export/squad` | `{name, fixScale, members: [{label, fileIds, counts?}]}` → ZIP, ein Ordner je Mitglied (auch Plattenplaner) |
+
+## Verwaltung
+
+| | Pfad | |
+|---|---|---|
+| GET | `/api/admin/library` | Status des Bibliotheks-Imports |
+| POST | `/api/admin/library/scan` | Import starten (läuft im Hintergrund) |
+| POST | `/api/admin/desktop-import` | multipart `file`: `catalog.db` oder ZIP des `data`-Ordners |
+| POST | `/api/admin/process` | offene Auswertungen anstoßen |

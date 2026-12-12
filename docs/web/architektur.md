@@ -11,6 +11,9 @@
 `buildApp({ config, db, storage, httpGet })` bekommt alles von außen. Dadurch können Tests eine Test-Datenbank,
 einen Temp-Ordner und ein gefälschtes Internet einsetzen, ohne Code zu ändern (Dependency Injection ohne Framework).
 
+Die Funktionen aus der Desktop-App (Auswertung im Hintergrund, Erkennung, Werkzeuge, Import) sind in
+[werkstatt.md](werkstatt.md) beschrieben.
+
 ## Was gehört in `shared/`?
 
 Nur Zod-Schemas, daraus abgeleitete Typen, Konstanten (Kategorien, Rollen) und reine Funktionen (`parsePrice`,

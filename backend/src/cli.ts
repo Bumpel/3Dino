@@ -10,6 +10,9 @@
  *   npm run cli -- wishlist:import <benutzername> <datei.json> [--replace]
  *   npm run cli -- wishlist:export <benutzername> [datei.json]
  *   npm run cli -- prices:check [--user <benutzername>]
+ *   npm run cli -- library:import --user <admin> [ordner]      (Standard: LIBRARY_DIR)
+ *   npm run cli -- files:process                              (offene Vorschaubilder/Maße erzeugen)
+ *   npm run cli -- desktop:import <catalog.db|data.zip> --user <benutzername>
  *
  * In Docker:  docker compose exec backend npm run cli -- user:create anna --name Anna --admin
  * Passwörter werden verdeckt abgefragt. Ohne Terminal (z. B. in Skripten) wird eine Zeile von stdin gelesen.
@@ -25,7 +28,10 @@ import { loadConfig } from './config.ts'
 import { createDb, type Db } from './db/client.ts'
 import { nodeHttpGet } from './prices/http.ts'
 import { PriceChecker } from './prices/run.ts'
+import { importDesktop } from './services/desktop.ts'
 import { createDocuments, findBySha, storeDocumentFile } from './services/documents.ts'
+import { LibraryImporter } from './services/library.ts'
+import { Processor } from './services/processing.ts'
 import { createUser, findUserRowByUsername, listUsers, setPassword, toUser, updateUser } from './services/users.ts'
 import { exportItems, formatExport, importItems } from './services/wishlist.ts'
 import { createStorage } from './storage/index.ts'
@@ -197,6 +203,40 @@ async function main(): Promise<void> {
         console.log(
           `\nGeprüft: ${run.checked}, geändert: ${run.changed}, übersprungen: ${run.skipped}, Fehler: ${run.errors}`,
         )
+        break
+      }
+      case 'library:import': {
+        const user = await userByName(db, values.user)
+        const dir = args[0] ?? config.libraryDir
+        if (!dir) throw new CliError('Ordner angeben oder LIBRARY_DIR setzen.')
+        const importer = new LibraryImporter(db, createStorage(config), console as never, {
+          maxEntries: config.maxZipEntries * 20,
+          maxEntryBytes: config.maxUploadBytes,
+          maxTotalBytes: config.maxUploadBytes * 20,
+        })
+        const timer = setInterval(() => {
+          const s = importer.status
+          if (s.total) process.stdout.write(`\r${s.done}/${s.total} ${s.current ?? ''}`.slice(0, 120).padEnd(120))
+        }, 1000)
+        const s = await importer.run(path.resolve(dir), user, () => undefined).finally(() => clearInterval(timer))
+        console.log(`\nNeu: ${s.added}, aktualisiert: ${s.updated}, unverändert: ${s.skipped}, Kopien: ${s.copies}`)
+        for (const e of s.errors) console.log(`Fehler: ${e}`)
+        console.log('Vorschaubilder und Maße erzeugt der Server im Hintergrund (oder jetzt: npm run cli -- files:process).')
+        break
+      }
+      case 'files:process': {
+        const processor = new Processor(db, createStorage(config), console as never, config.meshWorkers)
+        const timer = setInterval(() => process.stdout.write('.'), 2000)
+        const n = await processor.runUntilIdle().finally(() => clearInterval(timer))
+        await processor.close()
+        console.log(`\n${n} Dateien ausgewertet.`)
+        break
+      }
+      case 'desktop:import': {
+        const user = await userByName(db, values.user)
+        if (!args[0]) throw new CliError('Datei angeben: data/catalog.db oder eine ZIP des data-Ordners.')
+        const result = await importDesktop(db, createStorage(config), user, await readFile(args[0]))
+        for (const [k, v] of Object.entries(result)) console.log(`${k}: ${v}`)
         break
       }
       default:

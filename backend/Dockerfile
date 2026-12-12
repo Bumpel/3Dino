@@ -2,6 +2,8 @@
 #   docker build -f backend/Dockerfile -t 3dino-backend .
 FROM node:24-alpine
 WORKDIR /app
+# 7-Zip: zum Auspacken von RAR- und 7z-Archiven (Upload und Bibliotheks-Import)
+RUN apk add --no-cache 7zip
 
 # Erst nur die package.json-Dateien: Solange sich die Abhängigkeiten nicht ändern, nimmt Docker die
 # installierten Pakete aus dem Cache und baut nur den Code-Teil neu.
@@ -15,7 +17,7 @@ COPY shared shared
 COPY backend backend
 
 WORKDIR /app/backend
-ENV NODE_ENV=production HOST=0.0.0.0 PORT=3000 FILES_DIR=/files
+ENV NODE_ENV=production HOST=0.0.0.0 PORT=3000 FILES_DIR=/files LIBRARY_DIR=/library
 RUN mkdir -p /files && chown node:node /files
 USER node
 EXPOSE 3000

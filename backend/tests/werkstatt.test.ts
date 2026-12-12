@@ -104,7 +104,7 @@ describe('Erkennung und Auswertung', () => {
     const torso = byName(m, 'body_torso.stl')
     expect(torso).toMatchObject({ renderState: 'done', shells: 1, openEdges: 0, triangles: 12 })
     expect(torso.sheetUrl).toMatch(/^\/api\/renders\/[0-9a-f]{64}\/sheet\.png$/)
-    // Titelbild = größtes druckbares Teil (nicht das DO_NOT_PRINT-Modell)
+    // Titelbild = größtes druckbares Teil (nicht das DO_NOT_PRINT-Modell, Bases nur zuletzt)
     expect(m.previewUrl).toBe(torso.thumbUrl)
     const img = await ctx.app.inject({ url: torso.sheetUrl as string, headers })
     expect(img.statusCode).toBe(200)

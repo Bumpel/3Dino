@@ -53,6 +53,9 @@ export const api = {
   patch: <T>(path: string, data: unknown) => request<T>(path, { method: 'PATCH', body: JSON.stringify(data) }),
   put: <T>(path: string, blob: Blob) =>
     request<T>(path, { method: 'PUT', body: blob, headers: { 'Content-Type': blob.type } }),
+  putJson: <T>(path: string, data: unknown) => request<T>(path, { method: 'PUT', body: JSON.stringify(data) }),
+  postBlob: <T>(path: string, blob: Blob) =>
+    request<T>(path, { method: 'POST', body: blob, headers: { 'Content-Type': blob.type } }),
   del: <T>(path: string) => request<T>(path, { method: 'DELETE' }),
 }
 
@@ -78,4 +81,38 @@ export function upload<T>(path: string, form: FormData, onProgress?: (fraction: 
     xhr.onerror = () => reject(new ApiError(0, 'NETWORK', 'Verbindung zum Server unterbrochen.'))
     xhr.send(form)
   })
+}
+
+/**
+ * Lädt eine Datei, die der Server per POST erzeugt (z. B. ZIP-Export), und speichert sie im Browser.
+ * Der Dateiname kommt aus dem Content-Disposition-Header.
+ */
+export async function downloadPost(path: string, data: unknown, fallbackName = 'export.zip'): Promise<void> {
+  let response: Response
+  try {
+    response = await fetch(path, {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(data),
+    })
+  } catch {
+    throw new ApiError(0, 'NETWORK', 'Der Server ist nicht erreichbar.')
+  }
+  if (!response.ok) {
+    const body: unknown = await response.json().catch(() => null)
+    if (response.status === 401) onUnauthenticated()
+    throw toApiError(response.status, body, `Fehler ${response.status}`)
+  }
+  const header = response.headers.get('Content-Disposition') ?? ''
+  const name = decodeURIComponent(/filename\*=UTF-8''([^;]+)/.exec(header)?.[1] ?? '') || fallbackName
+  const blob = await response.blob()
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = name
+  document.body.append(a)
+  a.click()
+  a.remove()
+  setTimeout(() => URL.revokeObjectURL(url), 10_000)
 }

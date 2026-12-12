@@ -1,4 +1,4 @@
-import { modelMetaSchema, titleFromFilename } from '@3dino/shared'
+import { MODEL_UPLOAD_EXTENSIONS, modelMetaSchema, titleFromFilename } from '@3dino/shared'
 import {
   Autocomplete,
   Button,
@@ -25,7 +25,7 @@ import { zodValidate } from '../lib/forms.ts'
 import { showError } from '../lib/notify.ts'
 import { MODEL_CATEGORIES, SCALES, suggestions } from '../lib/suggestions.ts'
 
-const ACCEPT = ['.stl', '.obj', '.3mf', '.zip', '.png', '.jpg', '.jpeg', '.webp']
+const ACCEPT = MODEL_UPLOAD_EXTENSIONS.map((e) => `.${e}`)
 
 export function ModelUploadPage() {
   const [files, setFiles] = useState<{ id: string; file: File }[]>([])
@@ -69,7 +69,9 @@ export function ModelUploadPage() {
       <div>
         <Title order={2}>Modell hochladen</Title>
         <Text c="dimmed">
-          STL, OBJ, 3MF, Bilder oder eine ZIP mit allem. Mehrere Dateien werden Teile desselben Modells.
+          STL, OBJ, 3MF, Slicer-Dateien (Lychee, Chitubox, CTB), Blender, Bilder oder ein Archiv (ZIP, RAR, 7z) mit
+          allem. Mehrere Dateien werden Teile desselben Kits. Teiletyp, Supports und Vorschaubilder erkennt der Server
+          danach von selbst.
         </Text>
       </div>
       <Paper withBorder p="md">

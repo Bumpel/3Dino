@@ -606,7 +606,7 @@ export async function myWanted(db: Db, user: User): Promise<Wanted[]> {
     }>(sql`
       select m.id, m.title, m.thumbnail_key,
         (select f.sha256 from model_files f where f.model_id = m.id and f.render_state = 'done'
-          order by f.volume_mm3 desc nulls last limit 1) as cover
+          order by coalesce(f.part, '') = 'Base', f.volume_mm3 desc nulls last limit 1) as cover
       from models m where ${match} order by m.id desc limit 12`)
     out.push({
       id: w.id,

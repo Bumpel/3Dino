@@ -35,8 +35,12 @@ services:
       MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-500}
       PRICE_CHECK_HOURS: ${PRICE_CHECK_HOURS:-12}
       LOG_LEVEL: ${LOG_LEVEL:-info}
+      LIBRARY_DIR: /library
+      MESH_WORKERS: ${MESH_WORKERS:-2}
     volumes:
-      - files:/files                          # Dateispeicher: Modelle, PDFs, Bilder
+      - files:/files                          # Dateispeicher: Modelle, PDFs, Bilder, Vorschaubilder
+      # Bestehende Modell-Bibliothek, nur lesend (Import unter Verwaltung > Bibliothek)
+      - ${LIBRARY_PATH:-./library}:/library:ro
     depends_on:
       db:
         condition: service_healthy

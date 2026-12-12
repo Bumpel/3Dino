@@ -12,6 +12,44 @@ export interface ViewerFile {
   url: string
   format: string
   name: string
+  /** Stück-Nummer je Dreieck (vom Server), für "Stücke einfärben"; nur bei STL */
+  piecesUrl?: string
+}
+
+const PIECE_COLORS = [
+  '#c9b48a',
+  '#6fa8dc',
+  '#e06666',
+  '#93c47d',
+  '#8e7cc3',
+  '#f6b26b',
+  '#76a5af',
+  '#c27ba0',
+  '#ffd966',
+  '#a2c4c9',
+]
+
+/** Färbt jedes Dreieck nach seinem Stück; Stück 0 (das größte) bleibt in der Grundfarbe */
+async function colourPieces(object: THREE.Object3D, url: string): Promise<number> {
+  const res = await fetch(url, { credentials: 'same-origin' })
+  if (!res.ok) throw new Error('Stücke konnten nicht geladen werden')
+  const count = Number(res.headers.get('X-Pieces') ?? 0)
+  const labels = new Uint16Array(await res.arrayBuffer())
+  object.traverse((o) => {
+    if (!(o instanceof THREE.Mesh)) return
+    const g = o.geometry as THREE.BufferGeometry
+    const n = g.attributes.position?.count ?? 0
+    if (n !== labels.length * 3) return
+    const colors = new Float32Array(n * 3)
+    const c = new THREE.Color()
+    for (let t = 0; t < labels.length; t++) {
+      c.set(PIECE_COLORS[(labels[t] ?? 0) % PIECE_COLORS.length] as string)
+      for (let k = 0; k < 3; k++) colors.set([c.r, c.g, c.b], (t * 3 + k) * 3)
+    }
+    g.setAttribute('color', new THREE.BufferAttribute(colors, 3))
+    o.material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6, side: THREE.DoubleSide })
+  })
+  return count
 }
 
 export interface ModelViewerHandle {
@@ -150,7 +188,20 @@ export function ModelViewer({
 }) {
   const [wireframe, setWireframe] = useState(false)
   const [showGrid, setShowGrid] = useState(true)
+  const [pieces, setPieces] = useState<number | null>(null)
   const state = useObjects(files, wireframe)
+  const piecesUrl = files.length === 1 ? files[0]?.piecesUrl : undefined
+  // biome-ignore lint/correctness/useExhaustiveDependencies: beim Wechsel der Dateien zurücksetzen
+  useEffect(() => setPieces(null), [files.map((f) => f.url).join('|')])
+  const showPieces = async () => {
+    if (state.status !== 'ready' || !piecesUrl) return
+    try {
+      setPieces(await colourPieces(state.objects[0] as THREE.Object3D, piecesUrl))
+      three.current?.invalidate()
+    } catch {
+      setPieces(-1)
+    }
+  }
   const onReadyRef = useRef(onReady)
   onReadyRef.current = onReady
   useEffect(() => {
@@ -248,6 +299,16 @@ export function ModelViewer({
             <Button size="compact-sm" variant={showGrid ? 'light' : 'default'} onClick={() => setShowGrid((g) => !g)}>
               Raster {cell} mm
             </Button>
+            {piecesUrl && files[0]?.format === 'stl' && (
+              <Button
+                size="compact-sm"
+                variant={pieces ? 'light' : 'default'}
+                onClick={showPieces}
+                disabled={pieces !== null}
+              >
+                {pieces === null ? 'Stücke einfärben' : pieces < 0 ? 'Stücke: nicht möglich' : `${pieces} Stücke`}
+              </Button>
+            )}
           </Group>
         </>
       )}

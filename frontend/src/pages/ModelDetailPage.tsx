@@ -1,16 +1,18 @@
-import type { ModelFile } from '@3dino/shared'
+import type { ModelFile, PartSummary } from '@3dino/shared'
 import {
   ActionIcon,
+  Alert,
   Anchor,
   Badge,
   Button,
   Card,
-  Grid,
   Group,
   Image,
+  Menu,
   Modal,
   SimpleGrid,
   Stack,
+  Table,
   Text,
   Title,
   Tooltip,
@@ -21,66 +23,93 @@ import { useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
 import { upload } from '../api/client.ts'
 import { useModel, useModelMutations } from '../api/queries.ts'
+import { usePrintListMutations } from '../api/werkstatt.ts'
+import { AddToListButton } from '../components/catalog/AddToListButton.tsx'
+import { PartCard } from '../components/catalog/PartCard.tsx'
 import { ModelEditModal } from '../components/ModelEditModal.tsx'
-import { ModelViewer, type ModelViewerHandle } from '../components/ModelViewer.tsx'
 import { TagsLine } from '../components/TagsLine.tsx'
 import { formatBytes, formatDate, formatSize } from '../lib/format.ts'
 import { showError, showSuccess } from '../lib/notify.ts'
 
-// Wie viel "Alle Teile" höchstens auf einmal lädt, sonst wird der Browser zu langsam
-const ALL_MAX_PARTS = 12
-const ALL_MAX_BYTES = 150e6
+const FIGURES = new Set(['Full model', 'Torso'])
 
-function FileRow({ file, canEdit, onDelete }: { file: ModelFile; canEdit: boolean; onDelete: () => void }) {
-  const info =
-    file.kind === 'image'
-      ? 'Bild'
-      : file.analysisError
-        ? null
-        : [
-            formatSize(file.size),
-            file.triangles ? `${file.triangles.toLocaleString('de-DE')} Dreiecke` : '',
-            file.volumeMm3 ? `${(file.volumeMm3 / 1000).toFixed(1)} ml` : '',
-          ]
-            .filter(Boolean)
-            .join(' · ')
+/** Teile nach Ordner im Kit gruppieren (wie in der Desktop-App) */
+function groupByDir(files: PartSummary[]) {
+  const groups = new Map<string, PartSummary[]>()
+  for (const f of files) groups.set(f.dir, [...(groups.get(f.dir) ?? []), f])
+  return [...groups.entries()].sort((a, b) => a[0].localeCompare(b[0]))
+}
+
+function FilesTable({
+  files,
+  canEdit,
+  onDelete,
+}: {
+  files: ModelFile[]
+  canEdit: boolean
+  onDelete: (f: ModelFile) => void
+}) {
   return (
-    <Card withBorder padding="xs">
-      <Group justify="space-between" wrap="nowrap" gap="xs">
-        <Stack gap={0} style={{ minWidth: 0 }}>
-          <Text size="sm" truncate title={file.originalName}>
-            {file.originalName}
-          </Text>
-          <Text size="xs" c="dimmed">
-            {info ?? (
-              <Text span c="red" size="xs">
-                {file.analysisError}
-              </Text>
-            )}{' '}
-            · {formatBytes(file.sizeBytes)}
-          </Text>
-        </Stack>
-        <Group gap={4} wrap="nowrap">
-          <Tooltip label="Herunterladen">
-            <ActionIcon
-              component="a"
-              href={`/api/files/${file.id}?download=1`}
-              variant="default"
-              aria-label="Herunterladen"
-            >
-              ↓
-            </ActionIcon>
-          </Tooltip>
-          {canEdit && (
-            <Tooltip label="Datei löschen">
-              <ActionIcon variant="subtle" color="red" onClick={onDelete} aria-label="Datei löschen">
-                ✕
-              </ActionIcon>
-            </Tooltip>
-          )}
-        </Group>
-      </Group>
-    </Card>
+    <Table.ScrollContainer minWidth={600}>
+      <Table striped>
+        <Table.Thead>
+          <Table.Tr>
+            <Table.Th>Datei</Table.Th>
+            <Table.Th>Maße</Table.Th>
+            <Table.Th>Größe</Table.Th>
+            <Table.Th />
+          </Table.Tr>
+        </Table.Thead>
+        <Table.Tbody>
+          {files.map((f) => (
+            <Table.Tr key={f.id}>
+              <Table.Td>
+                <Text size="sm" component={Link} to={`/parts/${f.id}`}>
+                  {f.originalName}
+                </Text>
+                {f.analysisError && (
+                  <Text size="xs" c="red">
+                    {f.analysisError}
+                  </Text>
+                )}
+              </Table.Td>
+              <Table.Td>
+                <Text size="sm">{f.kind === 'image' ? 'Bild' : formatSize(f.size)}</Text>
+              </Table.Td>
+              <Table.Td>
+                <Text size="sm">{formatBytes(f.sizeBytes)}</Text>
+              </Table.Td>
+              <Table.Td>
+                <Group gap={4} wrap="nowrap" justify="flex-end">
+                  <Tooltip label="Herunterladen">
+                    <ActionIcon
+                      component="a"
+                      href={f.downloadUrl}
+                      variant="default"
+                      aria-label={`${f.originalName} herunterladen`}
+                    >
+                      ↓
+                    </ActionIcon>
+                  </Tooltip>
+                  {canEdit && (
+                    <Tooltip label="Datei löschen">
+                      <ActionIcon
+                        variant="subtle"
+                        color="red"
+                        onClick={() => onDelete(f)}
+                        aria-label={`${f.originalName} löschen`}
+                      >
+                        ✕
+                      </ActionIcon>
+                    </Tooltip>
+                  )}
+                </Group>
+              </Table.Td>
+            </Table.Tr>
+          ))}
+        </Table.Tbody>
+      </Table>
+    </Table.ScrollContainer>
   )
 }
 
@@ -88,36 +117,28 @@ export function ModelDetailPage() {
   const id = Number(useParams().id)
   const model = useModel(id)
   const mutations = useModelMutations(id)
+  const printList = usePrintListMutations()
   const navigate = useNavigate()
-  const viewer = useRef<ModelViewerHandle>(null)
   const [editOpen, edit] = useDisclosure()
+  const [filesOpen, filesPanel] = useDisclosure()
   const [preview, setPreview] = useState<number | null>(null)
-  const [part, setPart] = useState<'all' | number>('all')
+  const [selected, setSelected] = useState<Set<number>>(new Set())
   const [uploadProgress, setUploadProgress] = useState<number | null>(null)
-  const autoThumbDone = useRef(false)
   const addInput = useRef<HTMLInputElement>(null)
+  const thumbInput = useRef<HTMLInputElement>(null)
 
   const m = model.data
-  const meshes = m?.files.filter((f) => f.kind === 'mesh' && !f.analysisError?.startsWith('Keine gültige')) ?? []
-  const images = m?.files.filter((f) => f.kind === 'image') ?? []
-  const allOk = meshes.length <= ALL_MAX_PARTS && meshes.reduce((s, f) => s + f.sizeBytes, 0) <= ALL_MAX_BYTES
-  const shown = part === 'all' ? (allOk ? meshes : meshes.slice(0, 1)) : meshes.filter((f) => f.id === part)
-  const viewerFiles = shown.map((f) => ({ url: `/api/files/${f.id}`, format: f.format, name: f.originalName }))
-
-  // Noch kein Vorschaubild? Dann das erste Bild aus der 3D-Ansicht nehmen, sobald sie fertig geladen ist.
-  const autoThumbnail = async () => {
-    if (!m?.canEdit || m.previewUrl || autoThumbDone.current) return
-    autoThumbDone.current = true
-    const blob = await viewer.current?.capture()
-    if (blob) mutations.setThumbnail.mutate(blob, { onSuccess: () => showSuccess('Vorschaubild erstellt') })
-  }
-
   if (model.isError) return <Text c="red">{model.error.message}</Text>
   if (!m) return null
 
+  const parts = m.files.filter((f) => f.kind !== 'image')
+  const images = m.files.filter((f) => f.kind === 'image')
+  const printable = parts.filter((p) => !p.tags?.includes('do not print') && !p.isCopy)
+  const figures = parts.filter((p) => p.part && FIGURES.has(p.part) && p.size)
+
   const confirmDelete = () =>
     modals.openConfirmModal({
-      title: 'Modell löschen?',
+      title: 'Kit löschen?',
       children: (
         <Text size="sm">„{m.title}“ mit allen Dateien wird gelöscht. Das lässt sich nicht rückgängig machen.</Text>
       ),
@@ -125,7 +146,6 @@ export function ModelDetailPage() {
       confirmProps: { color: 'red' },
       onConfirm: () => mutations.remove.mutate(undefined, { onSuccess: () => navigate('/models'), onError: showError }),
     })
-
   const confirmDeleteFile = (file: ModelFile) =>
     modals.openConfirmModal({
       title: 'Datei löschen?',
@@ -151,154 +171,215 @@ export function ModelDetailPage() {
     }
   }
 
-  const saveThumbnail = async () => {
-    const blob = await viewer.current?.capture()
-    if (!blob) return showError(new Error('Die 3D-Ansicht ist noch nicht bereit.'))
-    mutations.setThumbnail.mutate(blob, {
-      onSuccess: () => showSuccess('Vorschaubild gespeichert'),
-      onError: showError,
-    })
-  }
+  const meta = [m.faction, m.category, m.scale, m.unit, m.utype, m.era, m.armour].filter(Boolean)
 
   return (
     <Stack>
       <Group justify="space-between" align="end">
         <div>
           <Anchor component={Link} to="/models" size="sm" c="dimmed">
-            ← Alle Modelle
+            ← Stöbern
           </Anchor>
           <Title order={2}>{m.title}</Title>
           <Text c="dimmed">
-            {[m.faction, m.category, m.scale].filter(Boolean).join(' · ') || 'Ohne Fraktion und Kategorie'} ·
-            hochgeladen von {m.owner.displayName} am {formatDate(m.createdAt)}
+            {meta.join(' · ') || 'Ohne Fraktion und Kategorie'} · {m.folder ?? 'Hochgeladen'}
+            {m.source ? ` (${m.source})` : ''} · von {m.owner.displayName} am {formatDate(m.createdAt)}
           </Text>
         </div>
-        {m.canEdit && (
-          <Group>
-            <Button variant="default" onClick={edit.open}>
-              Bearbeiten
+        <Group>
+          <Button component={Link} to={`/models/${id}/3d`} variant="light">
+            Ganzes Kit in 3D
+          </Button>
+          <Button
+            variant="default"
+            disabled={!printable.length}
+            onClick={() =>
+              printList.add.mutate(
+                printable.map((p) => p.id),
+                { onSuccess: (r) => showSuccess(`${r.added} Teile zur Druckliste`), onError: showError },
+              )
+            }
+          >
+            Alle zur Druckliste
+          </Button>
+          <Menu position="bottom-end">
+            <Menu.Target>
+              <Button variant="default">Mehr …</Button>
+            </Menu.Target>
+            <Menu.Dropdown>
+              <Menu.Item component={Link} to={`/squad?models=${id}`}>
+                Squad aus diesem Kit bauen
+              </Menu.Item>
+              <Menu.Item
+                component={Link}
+                to={`/compare?ids=${figures.map((f) => f.id).join(',')}`}
+                disabled={!figures.length}
+              >
+                Größe vergleichen
+              </Menu.Item>
+              <Menu.Item onClick={filesPanel.open}>Alle Dateien (Tabelle)</Menu.Item>
+              {m.canEdit && (
+                <>
+                  <Menu.Divider />
+                  <Menu.Item onClick={edit.open}>Bearbeiten</Menu.Item>
+                  <Menu.Item onClick={() => addInput.current?.click()}>Dateien hinzufügen</Menu.Item>
+                  <Menu.Item onClick={() => thumbInput.current?.click()}>Eigenes Titelbild hochladen</Menu.Item>
+                  {m.previewUrl?.includes('/thumbnail') && (
+                    <Menu.Item
+                      onClick={() =>
+                        mutations.removeThumbnail.mutate(undefined, {
+                          onSuccess: () => showSuccess('Titelbild entfernt'),
+                        })
+                      }
+                    >
+                      Eigenes Titelbild entfernen
+                    </Menu.Item>
+                  )}
+                  <Menu.Item color="red" onClick={confirmDelete}>
+                    Kit löschen
+                  </Menu.Item>
+                </>
+              )}
+            </Menu.Dropdown>
+          </Menu>
+        </Group>
+      </Group>
+      <input
+        ref={addInput}
+        type="file"
+        multiple
+        hidden
+        onChange={(e) => {
+          addFiles(e.currentTarget.files)
+          e.currentTarget.value = ''
+        }}
+      />
+      <input
+        ref={thumbInput}
+        type="file"
+        accept="image/png,image/jpeg,image/webp"
+        hidden
+        onChange={(e) => {
+          const f = e.currentTarget.files?.[0]
+          if (f)
+            mutations.setThumbnail.mutate(f, {
+              onSuccess: () => showSuccess('Titelbild gespeichert'),
+              onError: showError,
+            })
+          e.currentTarget.value = ''
+        }}
+      />
+      {uploadProgress !== null && <Badge variant="light">Hochladen: {Math.round(uploadProgress * 100)} %</Badge>}
+
+      {(m.description || m.tags.length > 0) && (
+        <Card withBorder>
+          <Stack gap="xs">
+            {m.description && <Text style={{ whiteSpace: 'pre-wrap' }}>{m.description}</Text>}
+            <TagsLine tags={m.tags} />
+          </Stack>
+        </Card>
+      )}
+      {m.pendingCount > 0 && (
+        <Alert color="blue" title="Wird ausgewertet">
+          {m.pendingCount} Dateien bekommen gerade Maße und Vorschaubilder. Die Seite aktualisiert sich von selbst.
+        </Alert>
+      )}
+      {m.gaps.length > 0 && (
+        <Alert color="yellow" title="Vielleicht fehlt etwas in diesem Kit">
+          <Stack gap={2}>
+            {m.gaps.map((g) => (
+              <Text key={g} size="sm">
+                {g}
+              </Text>
+            ))}
+          </Stack>
+        </Alert>
+      )}
+      {m.copies.length > 0 && (
+        <Alert color="gray" title="Genau dieselben Dateien gibt es noch einmal">
+          {m.copies.map((c, i) => (
+            <span key={c.id}>
+              {i > 0 && ', '}
+              <Anchor component={Link} to={`/models/${c.id}`}>
+                {c.title}
+              </Anchor>
+            </span>
+          ))}
+        </Alert>
+      )}
+
+      {images.length > 0 && (
+        <Group gap="xs">
+          {images.map((f) => (
+            <Image
+              key={f.id}
+              src={`/api/files/${f.id}`}
+              alt={f.originalName}
+              radius="sm"
+              h={110}
+              w={110}
+              fit="cover"
+              style={{ cursor: 'zoom-in' }}
+              onClick={() => setPreview(f.id)}
+            />
+          ))}
+        </Group>
+      )}
+
+      <Group justify="space-between">
+        <Text c="dimmed" size="sm">
+          {parts.length} Teile
+          {m.totalVolumeMl ? ` · ca. ${m.totalVolumeMl.toLocaleString('de-DE')} ml Harz` : ''} ·{' '}
+          {formatBytes(m.sizeBytes)}
+          {m.printedCount ? ` · ${m.printedCount} davon gedruckt` : ''}
+        </Text>
+        {selected.size > 0 && (
+          <Group gap="xs">
+            <Button size="xs" onClick={() => printList.add.mutate([...selected], { onError: showError })}>
+              {selected.size} zur Druckliste
             </Button>
-            <Button variant="light" color="red" onClick={confirmDelete}>
-              Löschen
+            <AddToListButton fileIds={[...selected]} size="xs" />
+            <Button size="xs" variant="default" onClick={() => navigate(`/compare?ids=${[...selected].join(',')}`)}>
+              Vergleichen
+            </Button>
+            <Button size="xs" variant="subtle" onClick={() => setSelected(new Set())}>
+              Auswahl aufheben
             </Button>
           </Group>
         )}
       </Group>
+      {groupByDir(parts).map(([dir, list]) => (
+        <Stack key={dir || '-'} gap="xs">
+          {dir && (
+            <Title order={5} c="dimmed">
+              {dir}
+            </Title>
+          )}
+          <SimpleGrid cols={{ base: 2, sm: 3, md: 4, lg: 6 }}>
+            {list.map((p) => (
+              <PartCard
+                key={p.id}
+                part={p}
+                showKit={false}
+                selected={selected.has(p.id)}
+                onSelect={(on) =>
+                  setSelected((s) => {
+                    const n = new Set(s)
+                    if (on) n.add(p.id)
+                    else n.delete(p.id)
+                    return n
+                  })
+                }
+              />
+            ))}
+          </SimpleGrid>
+        </Stack>
+      ))}
 
-      <Grid gap="lg">
-        <Grid.Col span={{ base: 12, md: 8 }}>
-          {meshes.length ? (
-            <ModelViewer ref={viewer} files={viewerFiles} height="min(68vh, 640px)" onReady={autoThumbnail} />
-          ) : (
-            <Card withBorder>
-              <Text c="dimmed">Dieses Modell hat keine 3D-Datei, die sich anzeigen lässt.</Text>
-            </Card>
-          )}
-          {meshes.length > 1 && (
-            <Group gap={6} mt="sm">
-              <Button size="xs" variant={part === 'all' ? 'light' : 'default'} onClick={() => setPart('all')}>
-                {allOk ? 'Alle Teile' : 'Erstes Teil (zu viele für alle)'}
-              </Button>
-              {meshes.map((f) => (
-                <Button
-                  key={f.id}
-                  size="xs"
-                  variant={part === f.id ? 'light' : 'default'}
-                  onClick={() => setPart(f.id)}
-                  title={f.originalName}
-                >
-                  {f.originalName.split('/').pop()}
-                </Button>
-              ))}
-            </Group>
-          )}
-        </Grid.Col>
-        <Grid.Col span={{ base: 12, md: 4 }}>
-          <Stack>
-            {(m.description || m.tags.length > 0) && (
-              <Card withBorder>
-                <Stack gap="xs">
-                  {m.description && <Text style={{ whiteSpace: 'pre-wrap' }}>{m.description}</Text>}
-                  <TagsLine tags={m.tags} />
-                </Stack>
-              </Card>
-            )}
-            <Card withBorder>
-              <Stack gap="xs">
-                <Group justify="space-between">
-                  <Title order={4}>Dateien</Title>
-                  <Text size="sm" c="dimmed">
-                    {meshes.length} {meshes.length === 1 ? 'Teil' : 'Teile'}
-                    {m.totalVolumeMl ? ` · ca. ${m.totalVolumeMl.toLocaleString('de-DE')} ml Harz` : ''}
-                  </Text>
-                </Group>
-                {m.files.map((f) => (
-                  <FileRow key={f.id} file={f} canEdit={m.canEdit} onDelete={() => confirmDeleteFile(f)} />
-                ))}
-                {m.canEdit && (
-                  <>
-                    <input
-                      ref={addInput}
-                      type="file"
-                      multiple
-                      hidden
-                      accept=".stl,.obj,.3mf,.zip,.png,.jpg,.jpeg,.webp"
-                      onChange={(e) => {
-                        addFiles(e.currentTarget.files)
-                        e.currentTarget.value = ''
-                      }}
-                    />
-                    <Button
-                      size="xs"
-                      variant="default"
-                      onClick={() => addInput.current?.click()}
-                      loading={uploadProgress !== null}
-                    >
-                      + Dateien hinzufügen
-                    </Button>
-                    {uploadProgress !== null && <Badge variant="light">{Math.round(uploadProgress * 100)} %</Badge>}
-                  </>
-                )}
-              </Stack>
-            </Card>
-            {images.length > 0 && (
-              <Card withBorder>
-                <Title order={4} mb="xs">
-                  Bilder
-                </Title>
-                <SimpleGrid cols={3} spacing="xs">
-                  {images.map((f) => (
-                    <Image
-                      key={f.id}
-                      src={`/api/files/${f.id}`}
-                      alt={f.originalName}
-                      radius="sm"
-                      h={90}
-                      fit="cover"
-                      style={{ cursor: 'zoom-in' }}
-                      onClick={() => setPreview(f.id)}
-                    />
-                  ))}
-                </SimpleGrid>
-              </Card>
-            )}
-            {m.canEdit && meshes.length > 0 && (
-              <Card withBorder>
-                <Stack gap="xs">
-                  <Title order={4}>Vorschaubild</Title>
-                  <Text size="sm" c="dimmed">
-                    Dreh das Modell in eine gute Ansicht und speichere sie als Bild für die Übersicht.
-                  </Text>
-                  <Button variant="light" onClick={saveThumbnail} loading={mutations.setThumbnail.isPending}>
-                    Aktuelle Ansicht als Vorschaubild
-                  </Button>
-                </Stack>
-              </Card>
-            )}
-          </Stack>
-        </Grid.Col>
-      </Grid>
       {m.canEdit && editOpen && <ModelEditModal model={m} opened={editOpen} onClose={edit.close} />}
+      <Modal opened={filesOpen} onClose={filesPanel.close} title="Alle Dateien" size="xl">
+        <FilesTable files={m.files} canEdit={m.canEdit} onDelete={confirmDeleteFile} />
+      </Modal>
       <Modal opened={preview !== null} onClose={() => setPreview(null)} size="xl" withCloseButton>
         {preview !== null && <Image src={`/api/files/${preview}`} alt="" fit="contain" mah="78vh" />}
       </Modal>

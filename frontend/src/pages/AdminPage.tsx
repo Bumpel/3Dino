@@ -30,6 +30,8 @@ import {
   useUpdateUser,
   useUsers,
 } from '../api/queries.ts'
+import { FlagsTab } from '../components/admin/FlagsTab.tsx'
+import { LibraryTab } from '../components/admin/LibraryTab.tsx'
 import { formatDateTime, formatRelative } from '../lib/format.ts'
 import { zodValidate } from '../lib/forms.ts'
 import { showError, showSuccess } from '../lib/notify.ts'
@@ -362,12 +364,20 @@ export function AdminPage() {
         <Tabs.List>
           <Tabs.Tab value="users">Benutzer</Tabs.Tab>
           <Tabs.Tab value="prices">Preisprüfung</Tabs.Tab>
+          <Tabs.Tab value="library">Bibliothek und Desktop-Import</Tabs.Tab>
+          <Tabs.Tab value="flags">Meldungen</Tabs.Tab>
         </Tabs.List>
         <Tabs.Panel value="users" pt="md">
           <UsersTab />
         </Tabs.Panel>
         <Tabs.Panel value="prices" pt="md">
           <PricesTab />
+        </Tabs.Panel>
+        <Tabs.Panel value="library" pt="md">
+          <LibraryTab />
+        </Tabs.Panel>
+        <Tabs.Panel value="flags" pt="md">
+          <FlagsTab />
         </Tabs.Panel>
       </Tabs>
     </Stack>

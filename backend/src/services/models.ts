@@ -109,7 +109,7 @@ function kitSelect(userId: number): SQL {
       where f.model_id = m.id and mk.favourite)::int as favourite_count,
     (select f.sha256 from model_files f where f.model_id = m.id and f.render_state = 'done'
       and (f.tags is null or f.tags not ilike '%do not print%')
-      order by f.volume_mm3 desc nulls last, f.id limit 1) as cover_sha,
+      order by coalesce(f.part, '') = 'Base', f.volume_mm3 desc nulls last, f.id limit 1) as cover_sha,
     (select f.id from model_files f where f.model_id = m.id and f.kind = 'image' order by f.position, f.id limit 1) as first_image
   from models m join users u on u.id = m.owner_id`
 }

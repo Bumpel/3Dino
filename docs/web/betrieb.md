@@ -45,6 +45,39 @@ docker compose run --rm -v "$PWD:/data:ro" backend npm run cli -- wishlist:impor
 docker compose exec backend npm run cli -- prices:check            # Preise jetzt prüfen (alle)
 ```
 
+## Bestehende Modell-Bibliothek einlesen
+
+1. In `.env` den Ordner eintragen, z. B. `LIBRARY_PATH=D:/3D_Printstuff` (Windows: Schrägstriche nach vorn).
+2. `docker compose up -d` (der Ordner wird **nur lesend** als `/library` eingehängt).
+3. In der Oberfläche **Verwaltung → Bibliothek und Desktop-Import → Jetzt einlesen**, oder im Terminal:
+
+```bash
+docker compose exec backend npm run cli -- library:import --user DEINNAME
+```
+
+Jedes Archiv (ZIP, RAR, 7z) wird ein Kit, lose Modelldateien eines Ordners zusammen ein Kit. Exakte Kopien eines
+Archivs werden übersprungen. Ein zweiter Lauf nimmt nur Neues und Geändertes. Danach rechnet der Server Maße und
+Vorschaubilder im Hintergrund (bei tausenden Dateien dauert das Stunden; die Seite ist währenddessen benutzbar).
+Wie viele Kerne er dafür nimmt: `MESH_WORKERS` (Standard 2).
+
+```bash
+docker compose exec backend npm run cli -- files:process     # alles Offene jetzt auswerten und warten
+```
+
+Die Dateien werden in den Speicher (Volume `files`) **kopiert**: Plane den Platz deiner Bibliothek noch einmal ein.
+
+## Daten aus der Desktop-App übernehmen
+
+Nach dem Bibliotheks-Import: **Verwaltung → Bibliothek und Desktop-Import → catalog.db wählen**. Mit einer ZIP des
+ganzen `data`-Ordners kommen auch die Fotos mit. Oder im Terminal (Datei vorher in den Container kopieren):
+
+```bash
+docker compose cp data/catalog.db backend:/tmp/catalog.db
+docker compose exec backend npm run cli -- desktop:import /tmp/catalog.db --user DEINNAME
+```
+
+Details, was übernommen wird: [werkstatt.md](werkstatt.md#übernahme-aus-der-desktop-app).
+
 ## Backup und Wiederherstellung
 
 ```bash
@@ -85,3 +118,5 @@ Vorher ein Backup machen.
 | `PRICE_CHECK_HOURS` | 12 | 0 = keine automatische Prüfung |
 | `COOKIE_SECURE` | false | true erst mit HTTPS |
 | `LOG_LEVEL` | info | `debug`, `warn` … |
+| `LIBRARY_PATH` | `./library` | Ordner der bestehenden Bibliothek (nur lesend) |
+| `MESH_WORKERS` | 2 | Threads für Vorschaubilder und Auswertung |

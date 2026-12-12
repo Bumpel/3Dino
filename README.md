@@ -16,7 +16,7 @@ A local catalog and print planner for your 3D printing files. It runs on your ow
 
 ## 3Dino Web (group website)
 
-A separate web app for a gaming group lives in `backend/`, `frontend/` and `shared/` (TypeScript, React, Fastify, PostgreSQL, Docker). Members upload 3D models and documents, view models in 3D in the browser and keep wishlists whose prices are checked automatically.
+A separate web app for a gaming group lives in `backend/`, `frontend/` and `shared/` (TypeScript, React, Fastify, PostgreSQL, Docker). Members upload 3D models and documents, view models in 3D in the browser and keep wishlists whose prices are checked automatically. It also brings everything from this desktop app to the browser: part detection, renders, size fixes, the catalog filters, marks, print list and export, lists, print log, paint recipes, rosters, plate planner, size comparison, whole kit in 3D, kitbash and squad builder, plus import of an existing library and of this app's `catalog.db`.
 
 ```bash
 cp .env.example .env
