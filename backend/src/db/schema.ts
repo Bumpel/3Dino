@@ -5,8 +5,10 @@ import {
   date,
   index,
   integer,
+  jsonb,
   numeric,
   pgTable,
+  primaryKey,
   real,
   serial,
   text,
@@ -94,10 +96,19 @@ export const models = pgTable(
     scale: varchar('scale', { length: 50 }),
     tags: text('tags').array().notNull().default(sql`'{}'::text[]`),
     thumbnailKey: text('thumbnail_key'),
+    /** Welche Einheit das Kit darstellt (z. B. "Raptors"), Einheitentyp, Ära, Rüstungsmarke */
+    unit: varchar('unit', { length: 120 }),
+    utype: varchar('utype', { length: 60 }),
+    era: varchar('era', { length: 60 }),
+    armour: varchar('armour', { length: 120 }),
+    /** Herkunft: "Hochgeladen" oder der oberste Ordner der importierten Bibliothek */
+    folder: varchar('folder', { length: 200 }),
+    /** Pfad in der Bibliothek, wenn das Kit importiert wurde */
+    source: text('source'),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
-  (t) => [index('models_owner_idx').on(t.ownerId)],
+  (t) => [index('models_owner_idx').on(t.ownerId), index('models_source_idx').on(t.source)],
 )
 
 export const modelFiles = pgTable(
@@ -107,7 +118,7 @@ export const modelFiles = pgTable(
     modelId: integer('model_id')
       .notNull()
       .references(() => models.id, { onDelete: 'cascade' }),
-    kind: text('kind', { enum: ['mesh', 'image'] }).notNull(),
+    kind: text('kind', { enum: ['mesh', 'image', 'slicer', 'other'] }).notNull(),
     originalName: varchar('original_name', { length: 300 }).notNull(),
     storageKey: text('storage_key').notNull(),
     format: varchar('format', { length: 10 }).notNull(),
@@ -120,9 +131,38 @@ export const modelFiles = pgTable(
     sizeZ: real('size_z'),
     volumeMm3: real('volume_mm3'),
     analysisError: text('analysis_error'),
+    /** SHA-1 wie in der Desktop-App: damit lassen sich deren Markierungen und Listen zuordnen */
+    sha1: varchar('sha1', { length: 40 }),
+    /** Ordner innerhalb des Kits (aus dem ZIP-Pfad), zum Gruppieren */
+    dir: varchar('dir', { length: 300 }).notNull().default(''),
+    /** bereinigter Anzeigename */
+    title: varchar('title', { length: 200 }),
+    /** Teiletyp (Head, Arm, Torso …), automatisch aus dem Namen erkannt oder von Hand gesetzt */
+    part: varchar('part', { length: 40 }),
+    support: text('support', { enum: ['presupported', 'unsupported'] }),
+    /** Komma-Liste, z. B. "do not print, check size" */
+    tags: text('tags'),
+    baseMm: varchar('base_mm', { length: 30 }),
+    /** Anzahl getrennter Stücke und offene Kanten (0 = wasserdicht) */
+    shells: integer('shells'),
+    openEdges: integer('open_edges'),
+    /** pending | done | error | skipped: Auswertung und Vorschaubilder im Hintergrund */
+    renderState: text('render_state', { enum: ['pending', 'done', 'error', 'skipped'] })
+      .notNull()
+      .default('pending'),
+    /** umgewandelte STL für den Viewer (z. B. aus Slicer-Dateien), sonst null */
+    viewKey: text('view_key'),
+    /** von Hand geprüft/geändert: die automatische Erkennung überschreibt diese Felder nicht mehr */
+    userEdited: boolean('user_edited').notNull().default(false),
+    /** mit eigenen Augen geprüft (Teiletyp stimmt) */
+    checked: boolean('checked').notNull().default(false),
     createdAt: createdAt(),
   },
-  (t) => [index('model_files_model_idx').on(t.modelId)],
+  (t) => [
+    index('model_files_model_idx').on(t.modelId),
+    index('model_files_sha_idx').on(t.sha256),
+    index('model_files_render_idx').on(t.renderState),
+  ],
 )
 
 export const wishlistItems = pgTable(
@@ -191,4 +231,187 @@ export const priceRuns = pgTable('price_runs', {
   skipped: integer('skipped').notNull().default(0),
   errors: integer('errors').notNull().default(0),
   log: text('log').notNull().default(''),
+})
+
+// ── Werkstatt und Hobby (pro Benutzer) ───────────────────────────────────────────────────────
+// Persönliche Daten hängen am Inhalt einer Datei (SHA-256), nicht an der Zeilen-ID. So bleiben sie erhalten,
+// wenn ein Modell neu hochgeladen oder die Bibliothek neu importiert wird (wie in der Desktop-App).
+
+const userRef = () =>
+  integer('user_id')
+    .notNull()
+    .references(() => users.id, { onDelete: 'cascade' })
+const sha = (name = 'file_sha') => varchar(name, { length: 64 }).notNull()
+
+export const marks = pgTable(
+  'marks',
+  {
+    userId: userRef(),
+    fileSha: sha(),
+    favourite: boolean('favourite').notNull().default(false),
+    printed: boolean('printed').notNull().default(false),
+    painted: boolean('painted').notNull().default(false),
+    qty: integer('qty').notNull().default(0),
+    note: varchar('note', { length: 500 }),
+    updatedAt: updatedAt(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.fileSha] })],
+)
+
+/** Die aktuelle Druckliste eines Benutzers */
+export const printListItems = pgTable(
+  'print_list_items',
+  {
+    userId: userRef(),
+    fileId: integer('file_id')
+      .notNull()
+      .references(() => modelFiles.id, { onDelete: 'cascade' }),
+    addedAt: timestamp('added_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.fileId] })],
+)
+
+/** Gespeicherte Listen: Drucklisten, Kitbashes, Squads. Einträge in `data` verweisen per SHA-256 auf Dateien. */
+export const lists = pgTable('lists', {
+  id: serial('id').primaryKey(),
+  userId: userRef(),
+  name: varchar('name', { length: 90 }).notNull(),
+  kind: text('kind', { enum: ['selection', 'kitbash', 'squad'] }).notNull(),
+  data: jsonb('data').notNull(),
+  thumbnailKey: text('thumbnail_key'),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+})
+
+export const printLog = pgTable(
+  'print_log',
+  {
+    id: serial('id').primaryKey(),
+    userId: userRef(),
+    fileSha: sha(),
+    fileName: varchar('file_name', { length: 300 }).notNull(),
+    modelTitle: varchar('model_title', { length: 200 }),
+    date: date('date', { mode: 'string' }).notNull(),
+    result: text('result', { enum: ['ok', 'failed'] }).notNull(),
+    resin: varchar('resin', { length: 120 }),
+    settings: varchar('settings', { length: 200 }),
+    note: varchar('note', { length: 500 }),
+    fixed: boolean('fixed').notNull().default(false),
+    createdAt: createdAt(),
+  },
+  (t) => [index('print_log_user_idx').on(t.userId)],
+)
+
+export const photos = pgTable(
+  'photos',
+  {
+    id: serial('id').primaryKey(),
+    userId: userRef(),
+    fileSha: sha(),
+    storageKey: text('storage_key').notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [index('photos_sha_idx').on(t.fileSha)],
+)
+
+export const recipes = pgTable('recipes', {
+  id: serial('id').primaryKey(),
+  userId: userRef(),
+  name: varchar('name', { length: 90 }).notNull(),
+  faction: varchar('faction', { length: 100 }),
+  paints: text('paints').notNull().default(''),
+  steps: text('steps').notNull().default(''),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+})
+
+export const recipeLinks = pgTable(
+  'recipe_links',
+  {
+    userId: userRef(),
+    fileSha: sha(),
+    recipeId: integer('recipe_id')
+      .notNull()
+      .references(() => recipes.id, { onDelete: 'cascade' }),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.fileSha] })],
+)
+
+export const rosters = pgTable('rosters', {
+  id: serial('id').primaryKey(),
+  userId: userRef(),
+  name: varchar('name', { length: 90 }).notNull(),
+  faction: varchar('faction', { length: 100 }),
+  units: jsonb('units').notNull(),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+})
+
+/** „Gesucht“: Einheiten, die man haben möchte; neue passende Kits in der Sammlung werden angezeigt */
+export const wanted = pgTable('wanted', {
+  id: serial('id').primaryKey(),
+  userId: userRef(),
+  name: varchar('name', { length: 90 }).notNull(),
+  note: varchar('note', { length: 300 }),
+  /** höchste Modell-ID beim Anlegen: Treffer danach gelten als neu */
+  sinceModelId: integer('since_model_id').notNull().default(0),
+  createdAt: createdAt(),
+})
+
+/** „Label falsch?“: Hinweise von Mitgliedern, die ein Admin prüft */
+export const flags = pgTable(
+  'flags',
+  {
+    id: serial('id').primaryKey(),
+    fileSha: sha(),
+    userId: userRef(),
+    note: varchar('note', { length: 300 }),
+    suggestedPart: varchar('suggested_part', { length: 40 }),
+    status: text('status', { enum: ['open', 'applied', 'dismissed'] })
+      .notNull()
+      .default('open'),
+    createdAt: createdAt(),
+    resolvedAt: timestamp('resolved_at', { withTimezone: true }),
+  },
+  (t) => [index('flags_sha_idx').on(t.fileSha)],
+)
+
+/** Größenkorrektur für Dateien in falschen Einheiten. source "user" = von Hand gewählt, schlägt jede Schätzung. */
+export const scaleFixes = pgTable('scale_fixes', {
+  fileSha: varchar('file_sha', { length: 64 }).primaryKey(),
+  factor: real('factor').notNull(),
+  why: varchar('why', { length: 300 }).notNull(),
+  fromMm: real('from_mm'),
+  toMm: real('to_mm'),
+  source: text('source', { enum: ['auto', 'user'] }).notNull(),
+})
+
+/** Formvektor für „Mehr wie dieses“ (aus den gerenderten Ansichten) */
+export const similarVectors = pgTable('similar_vectors', {
+  fileSha: varchar('file_sha', { length: 64 }).primaryKey(),
+  vec: real('vec').array().notNull(),
+})
+
+/** Kleine Einstellungen je Benutzer (Plattenplaner, Größenvergleich, Kit-Anordnung …) */
+export const userSettings = pgTable(
+  'user_settings',
+  {
+    userId: userRef(),
+    key: varchar('key', { length: 100 }).notNull(),
+    value: jsonb('value').notNull(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.key] })],
+)
+
+/** Importierte Dateien und Archive der Bibliothek: unveränderte Quellen werden beim nächsten Import übersprungen */
+export const librarySources = pgTable('library_sources', {
+  id: serial('id').primaryKey(),
+  path: text('path').notNull().unique(),
+  sizeBytes: bigint('size_bytes', { mode: 'number' }).notNull(),
+  mtimeMs: bigint('mtime_ms', { mode: 'number' }).notNull(),
+  modelId: integer('model_id').references(() => models.id, { onDelete: 'set null' }),
+  state: text('state', { enum: ['done', 'error', 'empty', 'copy'] }).notNull(),
+  error: text('error'),
+  scannedAt: timestamp('scanned_at', { withTimezone: true }).notNull().defaultNow(),
 })

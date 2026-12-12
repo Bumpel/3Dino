@@ -23,6 +23,12 @@ export interface Config {
   pageScraperDir: string | null
   shopConfigDir: string
   nodeBin: string
+  /** Neue Dateien im Hintergrund auswerten (Tests schalten das ab und rufen runUntilIdle selbst auf) */
+  processFiles: boolean
+  /** Wie viele Worker-Threads für Vorschaubilder (Standard: Kerne - 1, höchstens 4) */
+  meshWorkers: number | undefined
+  /** Ordner mit der bestehenden Modell-Bibliothek (nur lesen), für den Import. null = kein Import */
+  libraryDir: string | null
 }
 
 type Env = Record<string, string | undefined>
@@ -73,5 +79,8 @@ export function loadConfig(env: Env = process.env): Config {
     pageScraperDir: env.PAGE_SCRAPER_DIR || null,
     shopConfigDir: env.SHOP_CONFIG_DIR ?? './shop-configs',
     nodeBin: env.NODE_BIN ?? process.execPath,
+    processFiles: bool(env, 'PROCESS_FILES', true),
+    meshWorkers: env.MESH_WORKERS ? number(env, 'MESH_WORKERS', 2) : undefined,
+    libraryDir: env.LIBRARY_DIR || null,
   }
 }

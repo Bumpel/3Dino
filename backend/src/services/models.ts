@@ -1,34 +1,35 @@
-import { randomUUID } from 'node:crypto'
-import type { Readable } from 'node:stream'
+/**
+ * Kits (in der Datenbank "models"): anlegen, auflisten, Details, ändern, löschen.
+ * Die Dateien eines Kits sind Teile (catalog.ts); Annehmen von Uploads steht in intake.ts.
+ */
 import type {
   ModelDetail,
-  ModelFacets,
-  ModelFile,
   ModelList,
   ModelListQuery,
   ModelMeta,
   ModelSummary,
   ModelUpdate,
+  PartUpdate,
   User,
 } from '@3dino/shared'
 import {
-  IMAGE_FORMATS,
-  MESH_FORMATS,
   modelListQuerySchema,
   modelMetaSchema,
   modelUpdateSchema,
+  partUpdateSchema,
   titleFromFilename,
 } from '@3dino/shared'
-import { and, asc, desc, eq, exists, ilike, inArray, isNull, or, type SQL, sql } from 'drizzle-orm'
+import { eq, inArray, type SQL, sql } from 'drizzle-orm'
 import type { Db } from '../db/client.ts'
-import { modelFiles, models, users } from '../db/schema.ts'
-import { ForbiddenError, NotFoundError, UnsupportedFileError } from '../errors.ts'
-import { analyzeObj } from '../mesh/obj.ts'
-import { analyzeStl } from '../mesh/stl.ts'
-import { extractZip, type ZipLimits } from '../mesh/zip.ts'
-import { cleanFilename, detectImage, extensionOf, looksLikeText, looksLikeZip } from '../storage/filetypes.ts'
+import { modelFiles, models } from '../db/schema.ts'
+import { ForbiddenError, NotFoundError } from '../errors.ts'
 import type { FileStorage } from '../storage/types.ts'
-import { escapeLike } from './search.ts'
+import { catalogFacets, kitWhere, partsWhere, renderUrl } from './catalog.ts'
+import type { StoredModelFile } from './intake.ts'
+import { finalizeModel } from './processing.ts'
+import { cleanTitle, detectPart, detectSupport, KIT_SIDE, NO_PRINT, splitPath } from './tags.ts'
+
+export { type StoredModelFile, storeModelFile, storeUpload } from './intake.ts'
 
 export const FORMAT_CONTENT_TYPES: Record<string, string> = {
   stl: 'model/stl',
@@ -39,148 +40,27 @@ export const FORMAT_CONTENT_TYPES: Record<string, string> = {
   webp: 'image/webp',
 }
 
-export interface StoredModelFile {
-  kind: 'mesh' | 'image'
-  originalName: string
-  storageKey: string
-  format: string
-  sizeBytes: number
-  sha256: string
-  triangles: number | null
-  sizeX: number | null
-  sizeY: number | null
-  sizeZ: number | null
-  volumeMm3: number | null
-  analysisError: string | null
-}
-
-/** Speichert eine Modell- oder Bilddatei, prüft den Inhalt und wertet Meshes aus (Maße, Dreiecke, Volumen). */
-export async function storeModelFile(
-  storage: FileStorage,
-  name: string,
-  stream: Readable,
-  maxBytes: number,
-): Promise<StoredModelFile> {
-  const originalName = name.slice(0, 300)
-  let format = extensionOf(originalName)
-  if (format === 'jpeg') format = 'jpg'
-  const isMesh = (MESH_FORMATS as readonly string[]).includes(format)
-  const isImage = (IMAGE_FORMATS as readonly string[]).includes(format)
-  if (!isMesh && !isImage) {
-    stream.resume()
-    throw new UnsupportedFileError(`${originalName}: Dateityp .${format || '?'} wird nicht unterstützt.`)
-  }
-  const storageKey = `models/files/${randomUUID()}.${format}`
-  const saved = await storage.save(storageKey, stream, maxBytes)
-  const contentOk =
-    saved.size > 0 &&
-    (isImage
-      ? detectImage(saved.head)?.format === format
-      : format === '3mf'
-        ? looksLikeZip(saved.head)
-        : format === 'obj'
-          ? looksLikeText(saved.head)
-          : true)
-  if (!contentOk) {
-    await storage.delete(storageKey)
-    throw new UnsupportedFileError(`${originalName}: Der Inhalt passt nicht zur Endung .${format}.`)
-  }
-  const file: StoredModelFile = {
-    kind: isMesh ? 'mesh' : 'image',
-    originalName,
-    storageKey,
-    format,
-    sizeBytes: saved.size,
-    sha256: saved.sha256,
-    triangles: null,
-    sizeX: null,
-    sizeY: null,
-    sizeZ: null,
-    volumeMm3: null,
-    analysisError: null,
-  }
-  if (format === 'stl' || format === 'obj') {
-    try {
-      const source = await storage.open(storageKey)
-      const result = format === 'stl' ? await analyzeStl(source, saved.size) : await analyzeObj(source)
-      file.triangles = result.triangles
-      file.sizeX = result.size.x
-      file.sizeY = result.size.y
-      file.sizeZ = result.size.z
-      file.volumeMm3 = result.volumeMm3
-    } catch (error) {
-      // Die Datei bleibt trotzdem gespeichert (Download geht), nur ohne Maße.
-      file.analysisError = (error instanceof Error ? error.message : String(error)).slice(0, 300)
-    }
-  }
-  return file
-}
-
-/** Nimmt eine hochgeladene Datei an: ZIPs werden ausgepackt, alles andere direkt gespeichert. */
-export async function storeUpload(
-  storage: FileStorage,
-  filename: string,
-  stream: Readable,
-  limits: ZipLimits,
-  onStored: (file: StoredModelFile) => void,
-): Promise<void> {
-  const name = cleanFilename(filename)
-  if (extensionOf(name) === 'zip') {
-    const count = await extractZip(stream, [...MESH_FORMATS, ...IMAGE_FORMATS, 'jpeg'], limits, async (entry) => {
-      onStored(await storeModelFile(storage, entry.name, entry.stream, limits.maxEntryBytes))
-    })
-    if (count === 0) throw new UnsupportedFileError(`${name}: Die ZIP enthält keine STL-, OBJ-, 3MF- oder Bilddateien.`)
-    return
-  }
-  onStored(await storeModelFile(storage, name, stream, limits.maxEntryBytes))
-}
-
 type ModelRow = typeof models.$inferSelect
-type FileRow = typeof modelFiles.$inferSelect
 
 function canEdit(user: User, ownerId: number): boolean {
   return user.role === 'admin' || user.id === ownerId
 }
 
-function thumbnailUrl(row: Pick<ModelRow, 'id' | 'thumbnailKey'>): string | null {
-  if (!row.thumbnailKey) return null
-  const version = row.thumbnailKey.split('/').pop()?.split('.')[0] ?? ''
-  return `/api/models/${row.id}/thumbnail?v=${version}`
-}
-
-function toFile(row: FileRow): ModelFile {
-  return {
-    id: row.id,
-    kind: row.kind,
-    originalName: row.originalName,
-    format: row.format,
-    sizeBytes: row.sizeBytes,
-    position: row.position,
-    triangles: row.triangles,
-    size:
-      row.sizeX === null || row.sizeY === null || row.sizeZ === null
-        ? null
-        : { x: row.sizeX, y: row.sizeY, z: row.sizeZ },
-    volumeMm3: row.volumeMm3,
-    analysisError: row.analysisError,
-  }
-}
-
 export async function createModel(
   db: Db,
   owner: User,
-  meta: Partial<ModelMeta>,
+  meta: Partial<ModelMeta> & { folder?: string | null; source?: string | null },
   files: StoredModelFile[],
 ): Promise<number> {
-  const first = files[0]
+  const first = files.find((f) => f.kind !== 'image') ?? files[0]
   const data = modelMetaSchema.parse({
     ...meta,
-    title: meta.title?.trim() || (first ? titleFromFilename(first.originalName) : ''),
+    title: meta.title?.trim() || (first ? titleFromFilename(first.originalName.split('/').pop() ?? '') : ''),
   })
   return db.transaction(async (tx) => {
     const [model] = await tx
       .insert(models)
-      .values({ ...data, ownerId: owner.id })
+      .values({ ...data, ownerId: owner.id, folder: meta.folder ?? 'Hochgeladen', source: meta.source ?? null })
       .returning({ id: models.id })
     if (!model) throw new Error('Modell wurde nicht angelegt')
     if (files.length) {
@@ -215,110 +95,150 @@ export async function addFiles(db: Db, modelId: number, files: StoredModelFile[]
   await db.update(models).set({ updatedAt: new Date() }).where(eq(models.id, modelId))
 }
 
-// Achtung: In Unterabfragen in select() schreibt Drizzle Spalten ohne Tabellennamen ("id" statt "models"."id").
-// Deshalb stehen diese Unterabfragen als fester SQL-Text da (keine Benutzereingaben darin).
-const summaryColumns = {
-  model: models,
-  owner: { id: users.id, displayName: users.displayName },
-  meshCount: sql<number>`(select count(*)::int from model_files f where f.model_id = "models"."id" and f.kind = 'mesh')`,
-  imageCount: sql<number>`(select count(*)::int from model_files f where f.model_id = "models"."id" and f.kind = 'image')`,
-  firstImage: sql<
-    number | null
-  >`(select f.id from model_files f where f.model_id = "models"."id" and f.kind = 'image' order by f.position, f.id limit 1)`,
+/** Spalten einer Kit-Kachel; $u = angemeldeter Benutzer */
+function kitSelect(userId: number): SQL {
+  return sql`select m.*, u.display_name as owner_name,
+    (select count(*) from model_files f where f.model_id = m.id and f.kind = 'mesh')::int as mesh_count,
+    (select count(*) from model_files f where f.model_id = m.id and f.kind = 'image')::int as image_count,
+    (select count(*) from model_files f where f.model_id = m.id and f.kind = 'slicer')::int as slicer_count,
+    (select count(*) from model_files f where f.model_id = m.id and f.render_state = 'pending')::int as pending_count,
+    (select coalesce(sum(f.size_bytes), 0) from model_files f where f.model_id = m.id)::float8 as size_bytes,
+    (select count(*) from model_files f join marks mk on mk.file_sha = f.sha256 and mk.user_id = ${userId}
+      where f.model_id = m.id and mk.printed)::int as printed_count,
+    (select count(*) from model_files f join marks mk on mk.file_sha = f.sha256 and mk.user_id = ${userId}
+      where f.model_id = m.id and mk.favourite)::int as favourite_count,
+    (select f.sha256 from model_files f where f.model_id = m.id and f.render_state = 'done'
+      and (f.tags is null or f.tags not ilike '%do not print%')
+      order by f.volume_mm3 desc nulls last, f.id limit 1) as cover_sha,
+    (select f.id from model_files f where f.model_id = m.id and f.kind = 'image' order by f.position, f.id limit 1) as first_image
+  from models m join users u on u.id = m.owner_id`
 }
 
-type SummaryRow = {
-  model: ModelRow
-  owner: { id: number; displayName: string }
-  meshCount: number
-  imageCount: number
-  firstImage: number | null
+type KitRow = Record<string, unknown> & { id: number; owner_id: number; title: string; tags: string[] | null }
+
+function thumbnailUrl(id: number, key: unknown): string | null {
+  if (!key) return null
+  const version = String(key).split('/').pop()?.split('.')[0] ?? ''
+  return `/api/models/${id}/thumbnail?v=${version}`
 }
 
-function toSummary(r: SummaryRow): ModelSummary {
+const s = (v: unknown) => (v === null || v === undefined ? null : String(v))
+const iso = (v: unknown) => (v instanceof Date ? v.toISOString() : new Date(String(v)).toISOString())
+
+function toSummary(r: KitRow): ModelSummary {
   return {
-    id: r.model.id,
-    title: r.model.title,
-    faction: r.model.faction,
-    category: r.model.category,
-    scale: r.model.scale,
-    tags: r.model.tags,
-    owner: r.owner,
-    meshCount: r.meshCount,
-    imageCount: r.imageCount,
-    previewUrl: thumbnailUrl(r.model) ?? (r.firstImage ? `/api/files/${r.firstImage}` : null),
-    createdAt: r.model.createdAt.toISOString(),
-    updatedAt: r.model.updatedAt.toISOString(),
+    id: r.id,
+    title: r.title,
+    faction: s(r.faction),
+    category: s(r.category),
+    scale: s(r.scale),
+    tags: r.tags ?? [],
+    unit: s(r.unit),
+    utype: s(r.utype),
+    era: s(r.era),
+    armour: s(r.armour),
+    folder: s(r.folder),
+    source: s(r.source),
+    owner: { id: r.owner_id, displayName: String(r.owner_name) },
+    meshCount: Number(r.mesh_count),
+    imageCount: Number(r.image_count),
+    slicerCount: Number(r.slicer_count),
+    printedCount: Number(r.printed_count),
+    favouriteCount: Number(r.favourite_count),
+    pendingCount: Number(r.pending_count),
+    sizeBytes: Number(r.size_bytes),
+    previewUrl:
+      thumbnailUrl(r.id, r.thumbnail_key) ??
+      (r.cover_sha ? renderUrl(String(r.cover_sha), 'thumb.png') : null) ??
+      (r.first_image ? `/api/files/${r.first_image}` : null),
+    createdAt: iso(r.created_at),
+    updatedAt: iso(r.updated_at),
   }
 }
 
-export async function listModels(db: Db, input: ModelListQuery): Promise<ModelList> {
-  const q = modelListQuerySchema.parse(input)
-  const conditions: SQL[] = []
-  for (const term of (q.q ?? '').split(/\s+/).filter(Boolean)) {
-    const like = `%${escapeLike(term)}%`
-    const match = or(
-      ilike(models.title, like),
-      ilike(models.description, like),
-      ilike(models.faction, like),
-      ilike(models.category, like),
-      ilike(users.displayName, like),
-      sql`array_to_string(${models.tags}, ' ') ilike ${like}`,
-      exists(
-        db
-          .select({ one: sql`1` })
-          .from(modelFiles)
-          .where(and(eq(modelFiles.modelId, models.id), ilike(modelFiles.originalName, like))),
-      ),
-    )
-    if (match) conditions.push(match)
-  }
-  if (q.faction) conditions.push(q.faction === '(none)' ? isNull(models.faction) : eq(models.faction, q.faction))
-  if (q.category) conditions.push(q.category === '(none)' ? isNull(models.category) : eq(models.category, q.category))
-  if (q.owner) conditions.push(eq(models.ownerId, q.owner))
-  const where = conditions.length ? and(...conditions) : undefined
-  const order = {
-    new: [desc(models.createdAt), desc(models.id)],
-    old: [asc(models.createdAt), asc(models.id)],
-    name: [asc(sql`lower(${models.title})`), asc(models.id)],
-    updated: [desc(models.updatedAt), desc(models.id)],
-  }[q.sort]
+const KIT_SORTS: Record<string, SQL> = {
+  new: sql`m.created_at desc, m.id desc`,
+  old: sql`m.created_at, m.id`,
+  name: sql`lower(m.title), m.id`,
+  updated: sql`m.updated_at desc, m.id desc`,
+  parts: sql`(select count(*) from model_files f where f.model_id = m.id) desc, m.id`,
+  size: sql`(select coalesce(sum(f.size_bytes), 0) from model_files f where f.model_id = m.id) desc, m.id`,
+}
 
-  const [count] = await db
-    .select({ n: sql<number>`count(*)::int` })
-    .from(models)
-    .innerJoin(users, eq(users.id, models.ownerId))
-    .where(where)
-  const rows = await db
-    .select(summaryColumns)
-    .from(models)
-    .innerJoin(users, eq(users.id, models.ownerId))
-    .where(where)
-    .orderBy(...order)
-    .limit(q.limit)
-    .offset(q.offset)
-  return { total: count?.n ?? 0, items: rows.map(toSummary) }
+export async function listModels(db: Db, input: ModelListQuery, viewer: User): Promise<ModelList> {
+  const q = modelListQuerySchema.parse(input)
+  const where = kitWhere(q, viewer.id)
+  const count = await db.execute<{ n: number }>(sql`select count(*)::int as n from models m where ${where}`)
+  const rows = await db.execute<KitRow>(
+    sql`${kitSelect(viewer.id)} where ${where} order by ${KIT_SORTS[q.sort] ?? KIT_SORTS.new} limit ${q.limit} offset ${q.offset}`,
+  )
+  return { total: count.rows[0]?.n ?? 0, items: rows.rows.map(toSummary) }
+}
+
+/** Kit-Lückenprüfung (Port von hobby.kit_check): Köpfe/Arme ohne Körper, fehlende linke/rechte Gegenstücke */
+export function kitGaps(
+  kit: { utype: string | null; category: string | null },
+  files: { originalName: string; part: string | null; kind: string }[],
+): string[] {
+  const meshes = files.filter((f) => f.kind === 'mesh')
+  if (meshes.length < 5) return []
+  const count = (p: string) => meshes.filter((f) => f.part === p).length
+  const notes: string[] = []
+  const bitsCategory = /bits|köpfe|heads|schulter|shoulder|base|gelände|terrain|zubehör/i.test(kit.category ?? '')
+  if (kit.utype !== 'Bits' && !bitsCategory) {
+    const whole = count('Full model') + count('Torso')
+    if (count('Head') && !whole) notes.push(`${count('Head')} Köpfe, aber kein Körper in diesem Kit`)
+    if (count('Arm') && !whole) notes.push(`${count('Arm')} Arme, aber kein Körper in diesem Kit`)
+  }
+  const groups = new Map<string, Map<'L' | 'R', string>>()
+  for (const f of meshes) {
+    if (!['Arm', 'Hand', 'Legs', 'Shoulder pad', 'Wings'].includes(f.part ?? '')) continue
+    const base = (f.originalName.split('/').pop() ?? '').toLowerCase()
+    const low = base
+      .replace(/\.[a-z0-9]+$/, '')
+      .replace(/[_-]/g, ' ')
+      .trim()
+    const m = KIT_SIDE.exec(low)
+    if (!m) continue
+    const side = (m[1] ?? m[2] ?? '').startsWith('l') ? 'L' : 'R'
+    const key = low.replace(KIT_SIDE, '#')
+    const g = groups.get(key) ?? new Map()
+    g.set(side, f.originalName.split('/').pop() ?? f.originalName)
+    groups.set(key, g)
+  }
+  const pairs = [...groups.values()].filter((g) => g.size === 2).length
+  if (pairs >= 2) {
+    // links/rechts nur ernst nehmen, wenn das Kit diese Benennung wirklich benutzt
+    for (const g of groups.values()) {
+      if (g.size !== 1) continue
+      const [[side, name]] = [...g.entries()] as [['L' | 'R', string]]
+      notes.push(`${name} hat keine ${side === 'L' ? 'rechte' : 'linke'} Version`)
+    }
+  }
+  return notes.slice(0, 10)
 }
 
 export async function getModel(db: Db, id: number, viewer: User): Promise<ModelDetail> {
-  const [row] = await db
-    .select(summaryColumns)
-    .from(models)
-    .innerJoin(users, eq(users.id, models.ownerId))
-    .where(eq(models.id, id))
+  const rows = await db.execute<KitRow>(sql`${kitSelect(viewer.id)} where m.id = ${id}`)
+  const row = rows.rows[0]
   if (!row) throw new NotFoundError('Modell nicht gefunden.')
-  const files = await db
-    .select()
-    .from(modelFiles)
-    .where(eq(modelFiles.modelId, id))
-    .orderBy(asc(modelFiles.kind), asc(modelFiles.position), asc(modelFiles.id))
+  const files = await partsWhere(db, viewer.id, sql`f.model_id = ${id}`, sql`f.kind, f.dir, f.position, f.id`, 5000)
   const volume = files.reduce((sum, f) => sum + (f.volumeMm3 ?? 0), 0)
+  // andere Kits mit genau denselben Dateien (gleicher Inhalt, z. B. zweimal hochgeladen)
+  const copies = await db.execute<{ id: number; title: string }>(sql`
+    with mine as (select array_agg(sha256 order by sha256) as s from model_files where model_id = ${id} and kind <> 'image')
+    select m.id, m.title from models m where m.id <> ${id}
+      and exists(select 1 from model_files f where f.model_id = m.id and f.sha256 = (select min(sha256) from model_files where model_id = ${id}))
+      and (select array_agg(sha256 order by sha256) from model_files where model_id = m.id and kind <> 'image') = (select s from mine)
+    limit 10`)
   return {
     ...toSummary(row),
-    description: row.model.description,
-    files: files.map(toFile),
+    description: s(row.description),
+    files,
     totalVolumeMl: volume > 0 ? Math.round(volume / 100) / 10 : null,
-    canEdit: canEdit(viewer, row.model.ownerId),
+    canEdit: canEdit(viewer, row.owner_id),
+    gaps: kitGaps({ utype: s(row.utype), category: s(row.category) }, files),
+    copies: copies.rows,
   }
 }
 
@@ -328,17 +248,33 @@ export async function updateModel(db: Db, id: number, input: ModelUpdate, user: 
   if (Object.keys(data).length) await db.update(models).set(data).where(eq(models.id, id))
 }
 
+/** Löscht Speicherdateien, die keine Datei-Zeile mehr braucht (gleicher Inhalt kann mehrfach vorkommen) */
+export async function deleteUnusedRenders(db: Db, storage: FileStorage, shas: string[]): Promise<void> {
+  for (const sha of new Set(shas)) {
+    const [still] = await db.select({ id: modelFiles.id }).from(modelFiles).where(eq(modelFiles.sha256, sha)).limit(1)
+    if (!still) await storage.deletePrefix(`renders/${sha}/`)
+  }
+}
+
 export async function deleteModel(db: Db, storage: FileStorage, id: number, user: User): Promise<void> {
   const row = await assertCanEditModel(db, id, user)
-  const files = await db.select({ key: modelFiles.storageKey }).from(modelFiles).where(eq(modelFiles.modelId, id))
+  const files = await db
+    .select({ key: modelFiles.storageKey, sha: modelFiles.sha256 })
+    .from(modelFiles)
+    .where(eq(modelFiles.modelId, id))
   await db.delete(models).where(eq(models.id, id)) // model_files werden mitgelöscht (on delete cascade)
   await Promise.all([
     ...files.map((f) => storage.delete(f.key)),
     row.thumbnailKey ? storage.delete(row.thumbnailKey) : null,
   ])
+  await deleteUnusedRenders(
+    db,
+    storage,
+    files.map((f) => f.sha),
+  )
 }
 
-export async function getFileRow(db: Db, fileId: number): Promise<FileRow> {
+export async function getFileRow(db: Db, fileId: number) {
   const [row] = await db.select().from(modelFiles).where(eq(modelFiles.id, fileId))
   if (!row) throw new NotFoundError('Datei nicht gefunden.')
   return row
@@ -351,6 +287,7 @@ export async function deleteModelFile(db: Db, storage: FileStorage, modelId: num
   await db.delete(modelFiles).where(eq(modelFiles.id, fileId))
   await db.update(models).set({ updatedAt: new Date() }).where(eq(models.id, modelId))
   await storage.delete(file.storageKey)
+  await deleteUnusedRenders(db, storage, [file.sha256])
 }
 
 export async function setThumbnail(db: Db, storage: FileStorage, id: number, key: string | null, user: User) {
@@ -363,28 +300,25 @@ export async function getThumbnailKey(db: Db, id: number): Promise<string | null
   return (await getModelRow(db, id)).thumbnailKey
 }
 
-export async function modelFacets(db: Db): Promise<ModelFacets> {
-  const facet = async (column: typeof models.faction | typeof models.category) => {
-    const rows = await db
-      .select({ value: column, count: sql<number>`count(*)::int` })
-      .from(models)
-      .where(sql`${column} is not null`)
-      .groupBy(column)
-      .orderBy(desc(sql`count(*)`), asc(column))
-    return rows.map((r) => ({ value: r.value ?? '', count: r.count }))
+export async function modelFacets(db: Db, viewer: User) {
+  const facet = async (column: 'faction' | 'category') => {
+    const rows = await db.execute<{ value: string; count: number }>(
+      sql`select ${sql.raw(column)} as value, count(*)::int as count from models where ${sql.raw(column)} is not null
+        group by 1 order by 2 desc, 1`,
+    )
+    return rows.rows
   }
-  const owners = await db
-    .select({ id: users.id, displayName: users.displayName, count: sql<number>`count(*)::int` })
-    .from(models)
-    .innerJoin(users, eq(users.id, models.ownerId))
-    .groupBy(users.id, users.displayName)
-    .orderBy(desc(sql`count(*)`))
+  const owners = await db.execute<{ id: number; displayName: string; count: number }>(
+    sql`select u.id, u.display_name as "displayName", count(*)::int as count from models m join users u on u.id = m.owner_id
+      group by u.id, u.display_name order by 3 desc`,
+  )
   const [total] = await db.select({ n: sql<number>`count(*)::int` }).from(models)
   return {
-    factions: await facet(models.faction),
-    categories: await facet(models.category),
-    owners,
+    factions: await facet('faction'),
+    categories: await facet('category'),
+    owners: owners.rows,
     total: total?.n ?? 0,
+    ...(await catalogFacets(db, viewer.id)),
   }
 }
 
@@ -393,4 +327,39 @@ export async function storageKeysOf(db: Db, ids: number[]): Promise<string[]> {
   if (!ids.length) return []
   const rows = await db.select({ key: modelFiles.storageKey }).from(modelFiles).where(inArray(modelFiles.modelId, ids))
   return rows.map((r) => r.key)
+}
+
+/**
+ * Teil bearbeiten (Titel, Teiletyp, Supports, Tags, geprüft). Danach gilt es als von Hand bearbeitet:
+ * Die automatische Erkennung fasst es nicht mehr an. Gilt für alle Dateien mit demselben Inhalt.
+ */
+export async function updatePart(db: Db, fileId: number, input: PartUpdate, user: User): Promise<void> {
+  const file = await getFileRow(db, fileId)
+  await assertCanEditModel(db, file.modelId, user)
+  const data = partUpdateSchema.parse(input)
+  const onlyChecked = Object.keys(data).every((k) => k === 'checked')
+  if (!Object.keys(data).length) return
+  await db
+    .update(modelFiles)
+    .set({ ...data, ...(onlyChecked ? {} : { userEdited: true }) })
+    .where(eq(modelFiles.id, fileId))
+}
+
+/** Teil zurück auf automatische Erkennung setzen */
+export async function resetPart(db: Db, fileId: number, user: User): Promise<void> {
+  const file = await getFileRow(db, fileId)
+  await assertCanEditModel(db, file.modelId, user)
+  const { name, dir } = splitPath(file.originalName)
+  const isPrint = file.kind !== 'image'
+  await db
+    .update(modelFiles)
+    .set({
+      userEdited: false,
+      title: cleanTitle(name).slice(0, 200),
+      part: isPrint ? detectPart(name, dir) : null,
+      support: isPrint ? detectSupport(name, dir) : null,
+      tags: isPrint && NO_PRINT.test(name) ? 'do not print' : null,
+    })
+    .where(eq(modelFiles.id, fileId))
+  await finalizeModel(db, file.modelId)
 }

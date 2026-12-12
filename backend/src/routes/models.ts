@@ -34,6 +34,10 @@ const metaFields = z.object({
   category: z.string().optional(),
   scale: z.string().optional(),
   tags: z.string().optional(),
+  unit: z.string().optional(),
+  utype: z.string().optional(),
+  era: z.string().optional(),
+  armour: z.string().optional(),
 })
 const THUMBNAIL_MAX = 3 * 1024 * 1024
 
@@ -72,15 +76,21 @@ export const modelRoutes: FastifyPluginAsyncZod = async (app) => {
     files.filter((f) => f.analysisError).map((f) => `${f.originalName}: ${f.analysisError}`)
 
   app.get('/api/models', { schema: { querystring: modelListQuerySchema } }, async (request) =>
-    listModels(app.db, request.query),
+    listModels(app.db, request.query, request.user),
   )
 
-  app.get('/api/models/facets', async () => modelFacets(app.db))
+  app.get('/api/models/facets', async (request) => modelFacets(app.db, request.user))
+
+  /** Nach einem Upload: Auswertung im Hintergrund anstoßen */
+  const processLater = () => {
+    if (app.config.processFiles) app.processor.kick()
+  }
 
   app.post('/api/models', async (request, reply) => {
     const { fields, stored } = await receiveFiles(request)
     try {
       const id = await createModel(app.db, request.user, metaFields.parse(fields), stored)
+      processLater()
       return reply.code(201).send({ id, files: stored.length, warnings: warningsOf(stored) })
     } catch (error) {
       await Promise.all(stored.map((f) => app.storage.delete(f.storageKey)))
@@ -106,6 +116,7 @@ export const modelRoutes: FastifyPluginAsyncZod = async (app) => {
     await assertCanEditModel(app.db, request.params.id, request.user) // vor dem Upload prüfen
     const { stored } = await receiveFiles(request)
     await addFiles(app.db, request.params.id, stored)
+    processLater()
     return { files: stored.length, warnings: warningsOf(stored) }
   })
 

@@ -2,7 +2,7 @@ import { readdir } from 'node:fs/promises'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import yazl from 'yazl'
-import { cubeStl, cubeTextStl, json, multipart, PNG, setupTestApp, userWithCookie } from './helpers.ts'
+import { cubeStl, cubeTextStl, json, multipart, PNG, processAll, setupTestApp, userWithCookie } from './helpers.ts'
 
 const ctx = setupTestApp({ maxZipEntries: 3 })
 type Detail = {
@@ -62,6 +62,7 @@ describe('Modelle hochladen', () => {
       tags: 'Sprung, Test, Test',
     })
     expect(res.statusCode).toBe(201)
+    await processAll(ctx)
     const model = await detail(headers, json<{ id: number }>(res).id)
     expect(model.title).toBe('Night Lords Raptor')
     expect(model.files[0]).toMatchObject({ triangles: 12, size: { x: 10, y: 10, z: 10 }, volumeMm3: 1000 })
@@ -73,7 +74,7 @@ describe('Modelle hochladen', () => {
     const { headers } = await userWithCookie(ctx, 'anna')
     const res = await upload(headers, [{ name: 'kaputt.stl', data: Buffer.alloc(201, 7) }], { title: 'Kaputt' })
     expect(res.statusCode).toBe(201)
-    expect(json<{ warnings: string[] }>(res).warnings).toHaveLength(1)
+    await processAll(ctx)
     expect((await detail(headers, json<{ id: number }>(res).id)).files[0]?.analysisError).toBeTruthy()
   })
 

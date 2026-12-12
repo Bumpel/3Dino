@@ -61,6 +61,8 @@ export function setupTestApp(overrides: Partial<Config> = {}): TestContext {
       priceCheckHours: 0,
       priceCheckDelayMs: 0,
       shopConfigDir: path.join(ctx.filesDir, 'shop-configs'),
+      processFiles: false,
+      meshWorkers: 1,
       ...overrides,
     }
     ctx.db = createDb(ctx.config.databaseUrl)
@@ -76,7 +78,8 @@ export function setupTestApp(overrides: Partial<Config> = {}): TestContext {
   })
   beforeEach(async () => {
     await ctx.db.execute(
-      sql`truncate users, sessions, documents, models, model_files, wishlist_items, price_history, price_runs, app_info restart identity cascade`,
+      sql`truncate users, sessions, documents, models, model_files, wishlist_items, price_history, price_runs, app_info,
+        scale_fixes, similar_vectors, library_sources restart identity cascade`,
     )
     ctx.app.loginThrottle.reset()
     for (const entry of await readdir(ctx.filesDir)) {
@@ -113,6 +116,9 @@ export async function userWithCookie(ctx: TestContext, username: string, role: '
 }
 
 export const json = <T>(res: LightMyRequestResponse) => res.json() as T
+
+/** Wartet, bis alle hochgeladenen Dateien ausgewertet sind (im Test läuft das nicht von selbst) */
+export const processAll = (ctx: TestContext) => ctx.app.processor.runUntilIdle()
 
 /** Baut einen multipart-Body von Hand (Felder und Dateien) */
 export function multipart(fields: Record<string, string>, files: { field: string; name: string; data: Buffer }[]) {

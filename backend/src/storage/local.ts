@@ -38,7 +38,7 @@ export class LocalFileStorage implements FileStorage {
       await rm(tmp, { force: true })
       throw error
     }
-    return { size: meter.size, sha256: meter.digest(), head: meter.head }
+    return { size: meter.size, sha256: meter.digest(), sha1: meter.digestSha1(), head: meter.head }
   }
 
   async open(key: string): Promise<Readable> {

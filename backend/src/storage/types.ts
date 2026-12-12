@@ -3,6 +3,7 @@ import type { Readable } from 'node:stream'
 export interface SavedFile {
   size: number
   sha256: string
+  sha1: string
   /** Die ersten 16 Bytes, um den Dateityp am Inhalt zu erkennen */
   head: Buffer
 }

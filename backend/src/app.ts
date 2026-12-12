@@ -18,13 +18,18 @@ import { AppError } from './errors.ts'
 import { type HttpGet, nodeHttpGet } from './prices/http.ts'
 import { PriceChecker } from './prices/run.ts'
 import { authRoutes } from './routes/auth.ts'
+import { builderRoutes } from './routes/builder.ts'
+import { catalogRoutes } from './routes/catalog.ts'
 import { documentRoutes } from './routes/documents.ts'
 import { groupRoutes } from './routes/group.ts'
 import { healthRoutes } from './routes/health.ts'
+import { hobbyRoutes } from './routes/hobby.ts'
+import { libraryRoutes } from './routes/library.ts'
 import { modelRoutes } from './routes/models.ts'
 import { priceRoutes } from './routes/prices.ts'
 import { userRoutes } from './routes/users.ts'
 import { wishlistRoutes } from './routes/wishlist.ts'
+import { Processor } from './services/processing.ts'
 import type { FileStorage } from './storage/types.ts'
 
 declare module 'fastify' {
@@ -33,6 +38,7 @@ declare module 'fastify' {
     db: Db
     storage: FileStorage
     prices: PriceChecker
+    processor: Processor
     loginThrottle: LoginThrottle
   }
 }
@@ -83,6 +89,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   app.decorate('db', deps.db)
   app.decorate('storage', deps.storage)
   app.decorate('loginThrottle', new LoginThrottle())
+  app.decorate('processor', new Processor(deps.db, deps.storage, app.log, config.meshWorkers))
   app.decorate(
     'prices',
     new PriceChecker(deps.db, config, deps.httpGet ?? nodeHttpGet(config.priceCheckTimeoutMs), app.log),
@@ -161,8 +168,19 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   app.register(modelRoutes)
   app.register(wishlistRoutes)
   app.register(priceRoutes)
+  app.register(catalogRoutes)
+  app.register(hobbyRoutes)
+  app.register(builderRoutes)
+  app.register(libraryRoutes)
 
-  app.addHook('onReady', async () => app.prices.startScheduler())
-  app.addHook('onClose', async () => app.prices.stopScheduler())
+  app.addHook('onReady', async () => {
+    app.prices.startScheduler()
+    // Dateien, die beim letzten Beenden noch nicht fertig waren, jetzt auswerten
+    if (config.processFiles) app.processor.kick()
+  })
+  app.addHook('onClose', async () => {
+    app.prices.stopScheduler()
+    await app.processor.close()
+  })
   return app
 }

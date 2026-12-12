@@ -24,7 +24,7 @@ export interface ZipEntry {
   stream: Readable
 }
 
-const IGNORED = (name: string) => {
+export const IGNORED = (name: string) => {
   const lower = name.toLowerCase()
   const base = lower.split('/').pop() ?? ''
   return lower.includes('__macosx/') || base.startsWith('._') || base === 'thumbs.db' || base === '.ds_store'
