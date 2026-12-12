@@ -14,6 +14,17 @@ A local catalog and print planner for your 3D printing files. It runs on your ow
 - Compare model sizes with typical tabletop miniatures.
 - Combine parts in a kitbash builder. Track what you printed and painted.
 
+## 3Dino Web (group website)
+
+A separate web app for a gaming group lives in `backend/`, `frontend/` and `shared/` (TypeScript, React, Fastify, PostgreSQL, Docker). Members upload 3D models and documents, view models in 3D in the browser and keep wishlists whose prices are checked automatically.
+
+```bash
+cp .env.example .env
+docker compose up -d --build
+```
+
+Then open http://localhost:8080. Full documentation (German): [docs/web/README.md](docs/web/README.md).
+
 ## Run it
 
 You need Windows, Python 3.12 or newer with `numpy` and `pillow`, and [Blender](https://www.blender.org) for rendering.

@@ -1,0 +1,59 @@
+# 3Dino Web komplett: Datenbank, Backend, Frontend.
+#   cp .env.example .env      (Passwort eintragen!)
+#   docker compose up -d --build
+# Danach: http://localhost:8080
+#
+# Erreichbar ist die Seite nur von diesem PC aus (127.0.0.1). Für andere Geräte im Heimnetz
+# siehe docs/web/betrieb.md, Abschnitt "Im Heimnetz freigeben".
+name: 3dino
+
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: dino
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD fehlt in .env (Vorlage .env.example)}
+      POSTGRES_DB: dino
+    volumes:
+      - db-data:/var/lib/postgresql/data      # Datenbank: getrennt vom Container, übersteht Neustarts und Updates
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U dino"]
+      interval: 5s
+      retries: 20
+    restart: unless-stopped
+    # kein "ports": Die Datenbank ist nur im internen Docker-Netz erreichbar
+
+  backend:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    environment:
+      DATABASE_URL: postgres://dino:${DB_PASSWORD}@db:5432/dino
+      FILES_DIR: /files
+      TRUST_PROXY: "true"
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-500}
+      PRICE_CHECK_HOURS: ${PRICE_CHECK_HOURS:-12}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+    volumes:
+      - files:/files                          # Dateispeicher: Modelle, PDFs, Bilder
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+    # kein "ports": nur nginx (frontend) spricht mit dem Backend
+
+  frontend:
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile
+    ports:
+      - "${BIND_ADDRESS:-127.0.0.1}:${PORT:-8080}:80"
+    depends_on:
+      backend:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  db-data:
+  files:

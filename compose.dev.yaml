@@ -1,0 +1,20 @@
+# Zum Entwickeln: nur die Datenbank. Backend und Frontend laufen direkt mit npm (schnelles Neuladen).
+#   docker compose -f compose.dev.yaml up -d
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: dino
+      POSTGRES_PASSWORD: dino
+      POSTGRES_DB: dino
+    ports:
+      - "127.0.0.1:5432:5432"   # nur von diesem PC erreichbar
+    volumes:
+      - dev-db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U dino"]
+      interval: 3s
+      retries: 20
+
+volumes:
+  dev-db:

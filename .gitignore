@@ -34,3 +34,26 @@
 
 __pycache__/
 *.pyc
+
+# 3Dino Web (TypeScript): Frontend, Backend, gemeinsamer Code, Docker, Doku
+!/package.json
+!/package-lock.json
+!/biome.json
+!/tsconfig.base.json
+!/.nvmrc
+!/.dockerignore
+!/.env.example
+!/compose.yaml
+!/compose.dev.yaml
+!/backend/
+!/frontend/
+!/shared/
+!/scripts/
+!/docs/
+!/.github/
+node_modules/
+dist/
+.env
+backend/data/
+backups/
+*.tsbuildinfo

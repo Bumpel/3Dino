@@ -1,0 +1,28 @@
+{
+  "name": "3dino",
+  "private": true,
+  "workspaces": [
+    "shared",
+    "backend",
+    "frontend"
+  ],
+  "scripts": {
+    "dev:db": "docker compose -f compose.dev.yaml up -d",
+    "dev:backend": "npm run dev -w @3dino/backend",
+    "dev:frontend": "npm run dev -w @3dino/frontend",
+    "lint": "biome check .",
+    "format": "biome check --write .",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "test": "npm run test --workspaces --if-present",
+    "cli": "npm run cli -w @3dino/backend --"
+  },
+  "engines": {
+    "node": ">=22.18"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2.6.11",
+    "@types/node": "^24.19.5",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  }
+}

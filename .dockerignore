@@ -1,0 +1,12 @@
+# Nur das, was die Images brauchen. Alles andere bleibt draußen (kleiner, schneller, keine Geheimnisse).
+**/node_modules
+**/dist
+**/.env
+**/data
+.git
+.github
+app
+pipeline
+docs
+*.py
+*.bat
