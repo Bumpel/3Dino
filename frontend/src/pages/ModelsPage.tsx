@@ -162,7 +162,7 @@ export function ModelsPage() {
   const panel = <FilterPanel facets={facets.data} value={filterValues} onChange={(k, v) => setParam(k, v)} />
 
   return (
-    <Grid gutter="lg">
+    <Grid gap="lg">
       <Grid.Col span={{ base: 12, md: 3 }} visibleFrom="md">
         {panel}
       </Grid.Col>

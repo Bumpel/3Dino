@@ -221,7 +221,7 @@ export function KitbashPage() {
   }
 
   return (
-    <Grid gutter="md">
+    <Grid gap="md">
       <Grid.Col span={{ base: 12, md: 3 }}>
         <Stack gap={4}>
           {SLOTS.map(([id, label]) => {

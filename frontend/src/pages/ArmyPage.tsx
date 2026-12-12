@@ -85,14 +85,14 @@ export function ArmyPage() {
           <Title order={4}>Meine bemalten Minis ({photos.length})</Title>
           <SimpleGrid cols={{ base: 2, sm: 4, lg: 6 }}>
             {photos.map((p) => (
-              <Card
-                key={p.id}
-                withBorder
-                padding={0}
-                component={p.fileId ? Link : 'div'}
-                to={p.fileId ? `/parts/${p.fileId}` : ''}
-              >
-                <Image src={p.url} alt="Mein Foto" h={180} fit="cover" />
+              <Card key={p.id} withBorder padding={0}>
+                {p.fileId ? (
+                  <Link to={`/parts/${p.fileId}`}>
+                    <Image src={p.url} alt="Mein Foto" h={180} fit="cover" />
+                  </Link>
+                ) : (
+                  <Image src={p.url} alt="Mein Foto" h={180} fit="cover" />
+                )}
               </Card>
             ))}
           </SimpleGrid>

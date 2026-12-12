@@ -221,7 +221,9 @@ async function main(): Promise<void> {
         const s = await importer.run(path.resolve(dir), user, () => undefined).finally(() => clearInterval(timer))
         console.log(`\nNeu: ${s.added}, aktualisiert: ${s.updated}, unverändert: ${s.skipped}, Kopien: ${s.copies}`)
         for (const e of s.errors) console.log(`Fehler: ${e}`)
-        console.log('Vorschaubilder und Maße erzeugt der Server im Hintergrund (oder jetzt: npm run cli -- files:process).')
+        console.log(
+          'Vorschaubilder und Maße erzeugt der Server im Hintergrund (oder jetzt: npm run cli -- files:process).',
+        )
         break
       }
       case 'files:process': {

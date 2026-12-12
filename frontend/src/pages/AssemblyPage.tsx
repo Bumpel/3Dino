@@ -77,7 +77,7 @@ export function AssemblyPage() {
   for (const p of models) dirs.set(p.dir, [...(dirs.get(p.dir) ?? []), p])
 
   return (
-    <Grid gutter="md">
+    <Grid gap="md">
       <Grid.Col span={{ base: 12, md: 3 }}>
         <Stack gap="xs">
           <Anchor component={Link} to={`/models/${id}`} size="sm" c="dimmed">

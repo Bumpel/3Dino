@@ -64,6 +64,14 @@ Es bleibt immer ein aktiver Admin (`LAST_ADMIN`). Benutzer werden deaktiviert, n
 - **STL-Normalen**: Viele Dateien haben Normalen 0 → schwarz. Der Viewer berechnet sie immer neu.
 - **Docker-Build mit Workspaces**: Build-Kontext ist der Hauptordner; das Frontend braucht `--include-workspace-root`
   (TypeScript liegt in den Root-devDependencies) und `tsconfig.base.json`.
+- **Frontend-Typecheck nur mit `tsc -b`**: `frontend/tsconfig.json` hat `"files": []` und verweist auf
+  `tsconfig.app.json`. `tsc -p .` prüft deshalb **nichts** und meldet trotzdem Erfolg. Immer `npm run typecheck`
+  (bzw. `tsc -b`) nehmen; `vite dev` prüft gar keine Typen.
+- **`useDisclosure` entpacken**: `const [opened, handlers] = useDisclosure()`; `handlers` ist ein Objekt
+  (`handlers.toggle`), keine Funktion. Mantine 9: `Collapse` heißt `expanded`, `Grid` hat `gap` statt `gutter`.
+- **Undo nur für das, was eine Aktion geändert hat**: Wer beim Rückgängig den ganzen alten Stand zurückschreibt,
+  überschreibt Änderungen aus anderen Wegen (z. B. „gedruckt“ aus dem Druck-Log). `undoChange()` setzt nur die
+  betroffenen Felder zurück.
 - **three.js ist groß** (~1 MB): Die 3D-Seite wird per `lazy()` erst beim Öffnen geladen.
 - **Re-Import der Wunschliste**: Fehlt `bought` in der Datei (alte Dateien), bleibt der gekauft-Haken erhalten.
 
